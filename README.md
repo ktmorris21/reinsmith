@@ -1,6 +1,6 @@
 # Reinsmith
 
-Local-first AI harness. Version 0.0.4 adds streamed chat.
+Local-first AI harness. Version 0.0.5 introduces a dedicated chat workspace and inference engine view.
 
 ## Run
 
@@ -15,6 +15,8 @@ uv run uvicorn backend.main:app --host 127.0.0.1 --port 8000
 Open http://localhost:8000. The page independently checks the backend and discovers available inference models. The backend can run even if the inference server is offline. Stop with Ctrl+C.
 
 ## Chat
+
+Use the sidebar to switch between Chat and Inference engine. Both views remain mounted, so switching views does not clear conversations or interrupt streaming. The sidebar reflects the latest backend and inference checks. The local launcher and diagnostics are in Inference engine.
 
 Start a local model with the launcher or connect a compatible remote endpoint. Select a model in the Chat panel, enter a message and click Send (Enter sends; Shift+Enter adds a newline). Stop cancels the browser stream and closes the upstream connection; actual compute cancellation depends on the inference server. New chat clears the conversation. Successful user/assistant turns are held in browser memory and resent on each request; reload discards them. Reasoning is displayed separately and is not resent. Interrupted turns stay visible but are not included in future context. No Markdown rendering, persistence, tools, or context trimming yet. Remote servers must support OpenAI-compatible chat/completions SSE streaming. Chat is intended for loopback access only, just like the launcher.
 

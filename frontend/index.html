@@ -8,28 +8,54 @@
   <script type="module" src="/js/app.js"></script>
 </head>
 <body>
-  <header><a class="brand" href="/">Reinsmith</a><span id="version"></span></header>
-  <main>
-    <p class="eyebrow">LOCAL AI HARNESS</p>
-    <h1>Reinsmith</h1>
-    <p class="muted">Your local AI, under your control.</p>
-    <section aria-labelledby="chat-heading">
-      <h2 id="chat-heading">Chat</h2>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Application navigation">
+      <a class="brand" href="/" aria-label="Reinsmith home">
+        <span class="brand-mark" aria-hidden="true">R</span>
+        <span>Reinsmith<small>LOCAL AI HARNESS</small></span>
+      </a>
+      <div class="nav-label">Workspace</div>
+      <nav aria-label="Views">
+        <button class="nav-item" type="button" data-view="chat" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a8 8 0 0 1-8 8H5l1.5-4A8 8 0 1 1 20 11.5Z"/></svg> Chat</button>
+        <button class="nav-item" type="button" data-view="engine"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg> Inference engine</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="nav-label">System status</div>
+        <div class="status-line" id="sidebar-backend" data-state="pending"><span class="dot"></span><span>Backend</span><small>Checking</small></div>
+        <div class="status-line" id="sidebar-inference" data-state="pending"><span class="dot"></span><span>Inference</span><small>Checking</small></div>
+        <div class="sidebar-footer"><span>Development build</span><span id="version"></span></div>
+      </div>
+    </aside>
+    <main class="workspace">
+      <header class="workspace-header">
+        <div><p class="eyebrow" id="view-eyebrow">WORKSPACE</p><h1 id="view-title">Chat</h1></div>
+        <span class="header-note" id="view-note">Conversation · Session only</span>
+      </header>
+      <div id="view-chat" class="view chat-view">
+    <section class="chat-workspace" aria-label="Chat">
+      
       <form id="chat-form">
-        <div class="chat-toolbar">
+        <div class="chat-toolbar chat-topbar">
           <label>Model <select id="chat-model" required></select></label>
           <button id="chat-clear" type="button">New chat</button>
         </div>
         <div id="chat-transcript" aria-label="Conversation"></div>
+        <div class="composer">
         <label for="chat-prompt">Message</label>
         <textarea id="chat-prompt" rows="3" placeholder="Ask something…" required></textarea>
         <div class="chat-toolbar">
-          <button id="chat-send" type="submit" disabled>Send</button>
+          <button class="primary" id="chat-send" type="submit" disabled>Send</button>
           <button id="chat-stop" type="button" disabled>Stop</button>
           <span id="chat-status" role="status"></span>
+          <span class="keyboard-hint">Enter to send · Shift+Enter for newline</span>
+        </div>
         </div>
       </form>
     </section>
+      </div>
+      <div id="view-engine" class="view engine-view" hidden>
+        <div class="engine-intro"><h2>Inference configuration</h2><p>Manage your local server or connect to an external inference provider.</p></div>
+        <div class="connection-grid">
     <section aria-labelledby="health-heading">
       <h2 id="health-heading">Backend connection</h2>
       <p id="status" role="status">Checking connection…</p>
@@ -41,6 +67,7 @@
       <ul id="models"></ul>
       <button id="refresh-models" type="button">Refresh models</button>
     </section>
+        </div>
     <section aria-labelledby="launcher-heading">
       <h2 id="launcher-heading">Local llama.cpp launcher</h2>
       <p id="launcher-status" role="status">Checking launcher…</p>
@@ -57,6 +84,8 @@
       <p id="launcher-error" role="alert"></p>
       <details><summary>Launch command and server logs</summary><pre id="launcher-command"></pre><pre id="launcher-logs"></pre></details>
     </section>
-  </main>
+      </div>
+    </main>
+  </div>
 </body>
 </html>

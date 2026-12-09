@@ -11,7 +11,7 @@ from .launcher import Launcher, LauncherError, LaunchRequest
 from .providers.base import ChatEvent, ChatRequest, InferenceProvider, ModelInfo, ProviderError
 from .providers.openai_compatible import OpenAICompatibleProvider
 
-VERSION = "0.0.4"
+VERSION = "0.0.5"
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 
 

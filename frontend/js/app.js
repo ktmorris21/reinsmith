@@ -327,3 +327,37 @@ chatClear.addEventListener("click", () => {
 chatModel.addEventListener("change", updateChatControls);
 updateChatControls();
 checkInference();
+
+/* Presentation shell: views remain mounted so streaming and launcher polling continue. */
+const viewButtons = document.querySelectorAll("[data-view]");
+const viewConfig = {
+  chat: {title: "Chat", eyebrow: "WORKSPACE", note: "Conversation · Session only"},
+  engine: {title: "Inference engine", eyebrow: "SYSTEM", note: "Connection & process management"}
+};
+function showView(name) {
+  if (!viewConfig[name]) return;
+  for (const button of viewButtons) {
+    if (button.dataset.view === name) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  for (const key of Object.keys(viewConfig)) document.querySelector("#view-" + key).hidden = key !== name;
+  const config = viewConfig[name];
+  document.querySelector("#view-title").textContent = config.title;
+  document.querySelector("#view-eyebrow").textContent = config.eyebrow;
+  document.querySelector("#view-note").textContent = config.note;
+  if (name === "chat") scrollChat();
+}
+for (const button of viewButtons) button.addEventListener("click", () => showView(button.dataset.view));
+
+function mirrorStatus(source, target) {
+  const sync = () => {
+    const state = source.dataset.state || "pending";
+    target.dataset.state = state;
+    target.querySelector("small").textContent = state === "ok" ? "Connected" : state === "error" ? "Offline" : "Checking";
+    target.title = source.textContent;
+  };
+  new MutationObserver(sync).observe(source, {attributes: true, childList: true, characterData: true, subtree: true});
+  sync();
+}
+mirrorStatus(status, document.querySelector("#sidebar-backend"));
+mirrorStatus(inferenceStatus, document.querySelector("#sidebar-inference"));
