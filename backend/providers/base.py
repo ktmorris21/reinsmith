@@ -2,6 +2,8 @@ from typing import AsyncIterator, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
+from ..inspector import Trace
+
 
 class ModelInfo(BaseModel):
     id: str
@@ -13,7 +15,7 @@ class ProviderError(Exception):
 
 class InferenceProvider(Protocol):
     async def list_models(self) -> list[ModelInfo]: ...
-    def stream_chat(self, request: 'ChatRequest') -> AsyncIterator['ChatEvent']: ...
+    def stream_chat(self, request: 'ChatRequest', trace: Trace | None = None) -> AsyncIterator['ChatEvent']: ...
 
 class ChatMessage(BaseModel):
     role: Literal["system", "user", "assistant"]

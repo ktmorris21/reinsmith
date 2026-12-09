@@ -1,6 +1,6 @@
 # Reinsmith
 
-Local-first AI harness. Version 0.0.5 introduces a dedicated chat workspace and inference engine view.
+Local-first AI harness. Version 0.0.6 adds the harness inspector.
 
 ## Run
 
@@ -13,6 +13,10 @@ uv run uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open http://localhost:8000. The page independently checks the backend and discovers available inference models. The backend can run even if the inference server is offline. Stop with Ctrl+C.
+
+## Harness inspector
+
+The Inspector workspace captures chat inference requests in backend memory (up to 20 traces, evicting the oldest finished trace first). It records the upstream JSON body, SSE data payloads, normalized events, elapsed timings, HTTP status, finish reason and provider-reported usage/timings when present. No authorization headers are captured. Request bodies over 512 KiB are omitted; raw and normalized captures are each limited to 512 KiB and 5000 events per trace, with truncation indicated. No token counts are inferred; providers may omit usage. First output includes reasoning, whereas first answer text excludes reasoning. These are backend-observed durations, not GPU-only timing. Active traces are retained when clearing completed traces. Traces contain prompts and generated text, are shared across tabs, and disappear on normal backend restart. Keep Reinsmith local.
 
 ## Chat
 

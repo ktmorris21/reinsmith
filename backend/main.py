@@ -7,11 +7,12 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import StreamingResponse
 
 from .config import Settings
+from .inspector import TraceStore
 from .launcher import Launcher, LauncherError, LaunchRequest
 from .providers.base import ChatEvent, ChatRequest, InferenceProvider, ModelInfo, ProviderError
 from .providers.openai_compatible import OpenAICompatibleProvider
 
-VERSION = "0.0.5"
+VERSION = "0.0.6"
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 
 
@@ -32,6 +33,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         ) as client:
             app.state.provider = OpenAICompatibleProvider(client)
             app.state.launcher = Launcher(settings)
+            app.state.traces = TraceStore()
             try:
                 yield
             finally:
@@ -71,17 +73,44 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         provider: InferenceProvider = request.app.state.provider
 
         async def events():
-            stream = provider.stream_chat(payload)
+            trace = request.app.state.traces.begin(payload.model)
+            stream = provider.stream_chat(payload, trace)
             try:
                 async for event in stream:
+                    if trace:
+                        trace.record_event(event)
                     yield "data: " + event.model_dump_json() + "\n\n"
             except ProviderError as exc:
-                yield "data: " + ChatEvent(type="error", text=str(exc)).model_dump_json() + "\n\n"
+                event = ChatEvent(type="error", text=str(exc))
+                if trace:
+                    trace.record_event(event)
+                yield "data: " + event.model_dump_json() + "\n\n"
             finally:
+                if trace:
+                    trace.finish()
                 await stream.aclose()
 
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.get("/api/inspector/traces")
+    async def traces(request: Request):
+        check_local_request(request)
+        return [trace.summary() for trace in reversed(list(request.app.state.traces.traces.values()))]
+
+    @app.get("/api/inspector/traces/{trace_id}")
+    async def trace_detail(request: Request, trace_id: str):
+        check_local_request(request)
+        trace = request.app.state.traces.traces.get(trace_id)
+        if trace is None:
+            raise HTTPException(404, "Trace not found.")
+        return trace.detail()
+
+    @app.delete("/api/inspector/traces")
+    async def clear_traces(request: Request):
+        check_local_request(request)
+        request.app.state.traces.clear()
+        return {"status": "ok"}
 
     @app.get("/api/launcher/status")
     async def launcher_status(request: Request):

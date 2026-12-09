@@ -17,6 +17,7 @@
       <div class="nav-label">Workspace</div>
       <nav aria-label="Views">
         <button class="nav-item" type="button" data-view="chat" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a8 8 0 0 1-8 8H5l1.5-4A8 8 0 1 1 20 11.5Z"/></svg> Chat</button>
+        <button class="nav-item" type="button" data-view="inspector"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6m-3-3v6"/></svg> Inspector</button>
         <button class="nav-item" type="button" data-view="engine"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg> Inference engine</button>
       </nav>
       <div class="sidebar-bottom">
@@ -52,6 +53,28 @@
         </div>
       </form>
     </section>
+      </div>
+      <div id="view-inspector" class="view inspector-view" hidden>
+        <div class="inspector-toolbar">
+          <div><h2>Inference traces</h2><p class="muted">Backend session · Last 20 requests · Contains conversation data</p></div>
+          <div><button id="trace-refresh" type="button">Refresh</button> <button id="trace-clear" type="button">Clear completed</button></div>
+        </div>
+        <p id="trace-status" role="status" class="muted"></p>
+        <div class="inspector-grid">
+          <div id="trace-list" aria-label="Inference requests"></div>
+          <section class="trace-detail" aria-label="Selected trace">
+            <p id="trace-heading" class="muted">Send a message in Chat to capture a trace.</p>
+            <div id="trace-metrics" class="trace-metrics"></div>
+            <div class="trace-tabs" aria-label="Trace detail">
+              <button type="button" data-trace-tab="request" aria-pressed="true">Request</button>
+              <button type="button" data-trace-tab="raw" aria-pressed="false">Raw SSE</button>
+              <button type="button" data-trace-tab="normalized" aria-pressed="false">Harness events</button>
+              <button type="button" data-trace-tab="stats" aria-pressed="false">Statistics</button>
+            </div>
+            <p id="trace-note" class="muted"></p>
+            <pre id="trace-body"></pre>
+          </section>
+        </div>
       </div>
       <div id="view-engine" class="view engine-view" hidden>
         <div class="engine-intro"><h2>Inference configuration</h2><p>Manage your local server or connect to an external inference provider.</p></div>

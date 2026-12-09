@@ -332,6 +332,7 @@ checkInference();
 const viewButtons = document.querySelectorAll("[data-view]");
 const viewConfig = {
   chat: {title: "Chat", eyebrow: "WORKSPACE", note: "Conversation · Session only"},
+  inspector: {title: "Inspector", eyebrow: "HARNESS", note: "Inference requests & diagnostics"},
   engine: {title: "Inference engine", eyebrow: "SYSTEM", note: "Connection & process management"}
 };
 function showView(name) {
@@ -346,6 +347,7 @@ function showView(name) {
   document.querySelector("#view-eyebrow").textContent = config.eyebrow;
   document.querySelector("#view-note").textContent = config.note;
   if (name === "chat") scrollChat();
+  if (name === "inspector") refreshInspector();
 }
 for (const button of viewButtons) button.addEventListener("click", () => showView(button.dataset.view));
 
@@ -361,3 +363,106 @@ function mirrorStatus(source, target) {
 }
 mirrorStatus(status, document.querySelector("#sidebar-backend"));
 mirrorStatus(inferenceStatus, document.querySelector("#sidebar-inference"));
+
+const traceList = document.querySelector("#trace-list");
+const traceBody = document.querySelector("#trace-body");
+const traceMetrics = document.querySelector("#trace-metrics");
+const traceStatus = document.querySelector("#trace-status");
+let selectedTrace = null;
+let traceTab = "request";
+let traceData = null;
+let traceBusy = false;
+
+function renderTrace() {
+  const t = traceData;
+  document.querySelector("#trace-heading").textContent = t ? t.model + " · " + t.state : "Send a message in Chat to capture a trace.";
+  traceMetrics.replaceChildren();
+  const ms = value => value == null ? "—" : (value / 1000).toFixed(2) + " s";
+  if (t) {
+    const metrics = [
+      ["Total time", ms(t.duration_ms)], ["First output", ms(t.first_output_ms)],
+      ["First answer text", ms(t.first_content_ms)], ["Prompt tokens", t.usage?.prompt_tokens ?? "—"],
+      ["Completion tokens", t.usage?.completion_tokens ?? "—"], ["HTTP status", t.http_status ?? "—"]
+    ];
+    for (const [label, value] of metrics) {
+      const item = document.createElement("div");
+      const name = document.createElement("small");
+      name.textContent = label;
+      const number = document.createElement("strong");
+      number.textContent = value;
+      item.append(name, number);
+      traceMetrics.append(item);
+    }
+  }
+  let value = null;
+  let note = "";
+  if (t && traceTab === "request") {
+    value = t.request;
+    note = t.request_truncated ? "Request exceeds capture limit." : "Upstream JSON body; credentials and HTTP headers are not recorded.";
+  } else if (t && traceTab === "raw") {
+    value = t.raw;
+    note = "Upstream SSE data payloads, with elapsed milliseconds." + (t.raw_truncated ? " Capture truncated." : "");
+  } else if (t && traceTab === "normalized") {
+    value = t.normalized;
+    note = "Events emitted by the harness." + (t.normalized_truncated ? " Capture truncated." : "");
+  } else if (t && traceTab === "stats") {
+    value = {usage: t.usage, timings: t.timings, finish_reason: t.finish_reason, error: t.error, first_event_ms: t.first_event_ms, raw_count: t.raw_count, normalized_count: t.normalized_count};
+    note = "Token counts and engine timings are provider-reported, not estimated.";
+  }
+  document.querySelector("#trace-note").textContent = note;
+  const text = value === null ? "" : JSON.stringify(value, null, 2);
+  if (traceBody.textContent !== text) traceBody.textContent = text;
+}
+
+async function traceFetch(path = "", options = {}) {
+  const response = await fetch("/api/inspector/traces" + path, {cache: "no-store", ...options});
+  if (!response.ok) throw new Error("Inspector HTTP " + response.status);
+  return response.json();
+}
+
+async function refreshInspector() {
+  if (traceBusy) return;
+  traceBusy = true;
+  try {
+    const traces = await traceFetch();
+    if (!traces.some(t => t.id === selectedTrace)) selectedTrace = traces[0]?.id ?? null;
+    const fragment = document.createDocumentFragment();
+    for (const t of traces) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "trace-row";
+      button.setAttribute("aria-pressed", String(t.id === selectedTrace));
+      const title = document.createElement("strong");
+      title.textContent = t.model;
+      const detail = document.createElement("small");
+      detail.textContent = new Date(t.started_at).toLocaleTimeString() + " · " + t.state;
+      button.append(title, detail);
+      button.addEventListener("click", () => { selectedTrace = t.id; refreshInspector(); });
+      fragment.append(button);
+    }
+    traceList.replaceChildren(fragment);
+    const id = selectedTrace;
+    traceData = id ? await traceFetch("/" + encodeURIComponent(id)) : null;
+    traceStatus.textContent = traces.length + " captured request(s)";
+    renderTrace();
+  } catch (error) {
+    traceStatus.textContent = error.message;
+  } finally {
+    traceBusy = false;
+  }
+}
+for (const button of document.querySelectorAll("[data-trace-tab]")) {
+  button.addEventListener("click", () => {
+    traceTab = button.dataset.traceTab;
+    for (const other of document.querySelectorAll("[data-trace-tab]")) other.setAttribute("aria-pressed", String(other === button));
+    renderTrace();
+  });
+}
+document.querySelector("#trace-refresh").addEventListener("click", refreshInspector);
+document.querySelector("#trace-clear").addEventListener("click", async () => {
+  try { await traceFetch("", {method: "DELETE"}); selectedTrace = null; await refreshInspector(); }
+  catch (error) { traceStatus.textContent = error.message; }
+});
+setInterval(() => {
+  if (!document.querySelector("#view-inspector").hidden) refreshInspector();
+}, 2000);

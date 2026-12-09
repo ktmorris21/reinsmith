@@ -3,6 +3,7 @@ import json
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from ..inspector import Trace
 from .base import ChatEvent, ChatRequest, ModelInfo, ProviderError
 
 
@@ -32,16 +33,20 @@ class OpenAICompatibleProvider:
         except (ValueError, ValidationError) as exc:
             raise ProviderError("Invalid model list from inference server.") from exc
 
-    async def stream_chat(self, request: ChatRequest):
+    async def stream_chat(self, request: ChatRequest, trace: Trace | None = None):
         payload = request.model_dump()
         payload["stream"] = True
         payload["n"] = 1
+        if trace:
+            trace.capture_request(payload)
         finish_reason = None
         try:
             async with self.client.stream(
                 "POST", "chat/completions", json=payload,
                 timeout=httpx.Timeout(300.0, connect=5.0),
             ) as response:
+                if trace:
+                    trace.http_status = response.status_code
                 response.raise_for_status()
                 data_lines = []
                 async for line in response.aiter_lines():
@@ -52,12 +57,19 @@ class OpenAICompatibleProvider:
                         continue
                     data = "\n".join(data_lines)
                     data_lines.clear()
+                    if trace:
+                        trace.record_raw(data)
                     if data == "[DONE]":
                         yield ChatEvent(type="done", finish_reason=finish_reason)
                         return
                     chunk = json.loads(data)
                     if not isinstance(chunk, dict) or chunk.get("error"):
                         raise ProviderError("Inference server returned a streaming error.")
+                    if trace:
+                        for key in ("usage", "timings"):
+                            value = chunk.get(key)
+                            if isinstance(value, dict) and len(json.dumps(value)) <= 8192:
+                                setattr(trace, key, value)
                     choices = chunk.get("choices", [])
                     if not choices:
                         continue
