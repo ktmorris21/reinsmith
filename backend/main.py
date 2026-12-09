@@ -6,10 +6,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 
 from .config import Settings
+from .launcher import Launcher, LauncherError, LaunchRequest
 from .providers.base import InferenceProvider, ModelInfo, ProviderError
 from .providers.openai_compatible import OpenAICompatibleProvider
 
-VERSION = "0.0.2"
+VERSION = "0.0.3"
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 
 
@@ -29,7 +30,11 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             transport=transport,
         ) as client:
             app.state.provider = OpenAICompatibleProvider(client)
-            yield
+            app.state.launcher = Launcher(settings)
+            try:
+                yield
+            finally:
+                await app.state.launcher.stop()
 
     app = FastAPI(title="Reinsmith", version=VERSION, lifespan=lifespan)
 
@@ -44,6 +49,37 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             return await provider.list_models()
         except ProviderError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    def check_launcher_request(request: Request):
+        # Reject browser cross-origin requests and DNS-rebinding hostnames.
+        if request.url.hostname not in {"localhost", "127.0.0.1", "::1"}:
+            raise HTTPException(403, "Launcher requires local access.")
+        origin = request.headers.get("origin")
+        if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+            raise HTTPException(403, "Cross-origin launcher requests are not allowed.")
+        if request.headers.get("sec-fetch-site") == "cross-site":
+            raise HTTPException(403, "Cross-site launcher requests are not allowed.")
+        return request.app.state.launcher
+
+    @app.get("/api/launcher/status")
+    async def launcher_status(request: Request):
+        return check_launcher_request(request).status()
+
+    @app.get("/api/launcher/models")
+    async def launcher_models(request: Request):
+        return check_launcher_request(request).models()
+
+    @app.post("/api/launcher/start")
+    async def launcher_start(request: Request, launch: LaunchRequest):
+        launcher = check_launcher_request(request)
+        try:
+            return await launcher.start(launch)
+        except LauncherError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/launcher/stop")
+    async def launcher_stop(request: Request):
+        return await check_launcher_request(request).stop()
 
     app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="frontend")
     return app

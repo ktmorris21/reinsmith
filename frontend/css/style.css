@@ -14,3 +14,11 @@ h2 { font-size: 1rem; margin-top: 0; }
 #models { overflow-wrap: anywhere; }
 button { font: inherit; padding: .65rem 1rem; border: 1px solid #697587; border-radius: .4rem; background: #303844; color: inherit; cursor: pointer; }
 button:disabled { opacity: .6; cursor: wait; }
+
+#launcher-form { display: grid; gap: .8rem; }
+#launcher-form label { display: grid; gap: .3rem; }
+#launcher-form input, #launcher-form select { min-width: 0; width: 100%; padding: .55rem; font: inherit; color: inherit; background: #15181d; border: 1px solid #697587; border-radius: .35rem; }
+#launcher-error { color: #ffaaaa; }
+#launcher-directory { overflow-wrap: anywhere; }
+#launcher-logs, #launcher-command { font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow: auto; background: #15181d; padding: .8rem; }
+summary { cursor: pointer; }

@@ -1,18 +1,28 @@
 # Reinsmith
 
-Local-first AI harness. Version 0.0.2 introduces inference connectivity and model discovery.
+Local-first AI harness. Version 0.0.3 adds a local llama.cpp launcher.
 
 ## Run
 
 Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
-Start an independent OpenAI-compatible inference server (such as llama.cpp) on port 8081, then run:
+Run Reinsmith:
 
 ```sh
 uv run uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open http://localhost:8000. The page independently checks the backend and discovers available inference models. The backend can run even if the inference server is offline. Stop with Ctrl+C.
+
+## Local launcher
+
+Use the launcher panel to discover GGUF models (including Hugging Face snapshot symlinks whose targets remain inside the model directory), select devices, context size and GPU layers, and start or stop llama-server. Defaults match the development desktop: Vulkan0,Vulkan1, context 16384, GPU layers 999, port 8081. The launcher uses a fixed executable and argument list, not a shell.
+
+- REINSMITH_LLAMA_BINARY: defaults to ~/Software/llama.cpp/build/bin/llama-server.
+- REINSMITH_MODELS_DIR: defaults to ~/AI/models.
+- REINSMITH_LLAMA_DEVICES: defaults to Vulkan0,Vulkan1.
+
+The launcher is available only with an unauthenticated http://127.0.0.1 inference base URL ending in /v1. Keep Reinsmith bound to loopback, with one worker and no auto-reload. It does not adopt or kill externally launched servers. Stop any existing terminal-managed server before starting one from the panel. Closing the browser does not stop the child; stopping Reinsmith normally does. Forced termination of Reinsmith may leave a child running. Process running does not imply model ready; the inference provider panel reports readiness separately. Logs are retained in memory (last 300 lines). Remote inference configuration is unchanged.
 
 ## Inference configuration
 
@@ -30,7 +40,7 @@ export REINSMITH_INFERENCE_API_KEY
 uv run uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-Remote providers must implement GET /models relative to the configured base URL, returning the OpenAI model list shape. RunPod native serverless job APIs are not implemented; they would need a separate adapter. GPU provisioning, generation, and model lifecycle management remain outside this increment.
+Remote providers must implement GET /models relative to the configured base URL, returning the OpenAI model list shape. RunPod native serverless job APIs are not implemented; they would need a separate adapter. GPU provisioning, generation, and remote model lifecycle management remain outside this increment.
 
 The provider interface in backend/providers/base.py is independent of HTTP transport. The OpenAI-compatible implementation owns HTTP details. Browser code communicates only with Reinsmith. No cloud account is required.
 

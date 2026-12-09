@@ -24,6 +24,22 @@
       <ul id="models"></ul>
       <button id="refresh-models" type="button">Refresh models</button>
     </section>
+    <section aria-labelledby="launcher-heading">
+      <h2 id="launcher-heading">Local llama.cpp launcher</h2>
+      <p id="launcher-status" role="status">Checking launcher…</p>
+      <p id="launcher-directory" class="muted"></p>
+      <form id="launcher-form">
+        <label>GGUF model <select id="launch-model" required></select></label>
+        <button type="button" id="scan-models">Refresh local files</button>
+        <label>Devices <input id="launch-devices" required value="Vulkan0,Vulkan1"></label>
+        <label>Context size <input id="launch-context" type="number" min="512" max="262144" value="16384" required></label>
+        <label>GPU layers <input id="launch-layers" type="number" min="0" max="999" value="999" required></label>
+        <div><button id="launch-start" type="submit" disabled>Start server</button>
+        <button id="launch-stop" type="button" disabled>Stop server</button></div>
+      </form>
+      <p id="launcher-error" role="alert"></p>
+      <details><summary>Launch command and server logs</summary><pre id="launcher-command"></pre><pre id="launcher-logs"></pre></details>
+    </section>
   </main>
 </body>
 </html>
