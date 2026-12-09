@@ -1,6 +1,6 @@
 # Reinsmith
 
-Local-first AI harness. Version 0.0.3 adds a local llama.cpp launcher.
+Local-first AI harness. Version 0.0.4 adds streamed chat.
 
 ## Run
 
@@ -13,6 +13,10 @@ uv run uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open http://localhost:8000. The page independently checks the backend and discovers available inference models. The backend can run even if the inference server is offline. Stop with Ctrl+C.
+
+## Chat
+
+Start a local model with the launcher or connect a compatible remote endpoint. Select a model in the Chat panel, enter a message and click Send (Enter sends; Shift+Enter adds a newline). Stop cancels the browser stream and closes the upstream connection; actual compute cancellation depends on the inference server. New chat clears the conversation. Successful user/assistant turns are held in browser memory and resent on each request; reload discards them. Reasoning is displayed separately and is not resent. Interrupted turns stay visible but are not included in future context. No Markdown rendering, persistence, tools, or context trimming yet. Remote servers must support OpenAI-compatible chat/completions SSE streaming. Chat is intended for loopback access only, just like the launcher.
 
 ## Local launcher
 
@@ -40,7 +44,7 @@ export REINSMITH_INFERENCE_API_KEY
 uv run uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-Remote providers must implement GET /models relative to the configured base URL, returning the OpenAI model list shape. RunPod native serverless job APIs are not implemented; they would need a separate adapter. GPU provisioning, generation, and remote model lifecycle management remain outside this increment.
+Remote providers must implement GET /models relative to the configured base URL, returning the OpenAI model list shape. RunPod native serverless job APIs are not implemented; they would need a separate adapter. GPU provisioning and remote model lifecycle management remain outside this increment.
 
 The provider interface in backend/providers/base.py is independent of HTTP transport. The OpenAI-compatible implementation owns HTTP details. Browser code communicates only with Reinsmith. No cloud account is required.
 

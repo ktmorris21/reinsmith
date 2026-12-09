@@ -28,6 +28,7 @@ const models = document.querySelector("#models");
 const refreshModels = document.querySelector("#refresh-models");
 
 async function checkInference() {
+  if (refreshModels.disabled) return;
   refreshModels.disabled = true;
   inferenceStatus.dataset.state = "pending";
   inferenceStatus.textContent = "Checking connection…";
@@ -38,12 +39,14 @@ async function checkInference() {
     if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${response.status}`);
     inferenceStatus.dataset.state = "ok";
     inferenceStatus.textContent = data.length ? "Connected — available models:" : "Connected — no models reported.";
+    setChatModels(data);
     for (const model of data) {
       const item = document.createElement("li");
       item.textContent = model.id;
       models.append(item);
     }
   } catch (error) {
+    setChatModels([]);
     inferenceStatus.dataset.state = "error";
     inferenceStatus.textContent = `Connection failed: ${error.message}`;
   } finally {
@@ -54,7 +57,6 @@ async function checkInference() {
 retry.addEventListener("click", checkHealth);
 refreshModels.addEventListener("click", checkInference);
 checkHealth();
-checkInference();
 
 const launchForm = document.querySelector("#launcher-form");
 const launchModel = document.querySelector("#launch-model");
@@ -161,3 +163,167 @@ scanModels.addEventListener("click", () => scanLocalModels().catch(error => { la
 launchModel.addEventListener("change", updateControls);
 refreshLauncher();
 setInterval(refreshLauncher, 2000);
+
+const chatForm = document.querySelector("#chat-form");
+const chatModel = document.querySelector("#chat-model");
+const chatPrompt = document.querySelector("#chat-prompt");
+const chatSend = document.querySelector("#chat-send");
+const chatStop = document.querySelector("#chat-stop");
+const chatClear = document.querySelector("#chat-clear");
+const chatTranscript = document.querySelector("#chat-transcript");
+const chatStatus = document.querySelector("#chat-status");
+let chatHistory = [];
+let activeChat = null;
+let availableModels = [];
+
+function setChatModels(data) {
+  availableModels = data;
+  if (activeChat) return;
+  const previous = chatModel.value;
+  chatModel.replaceChildren();
+  for (const model of data) {
+    const option = document.createElement("option");
+    option.value = model.id;
+    option.textContent = model.id;
+    chatModel.append(option);
+  }
+  if (data.some(model => model.id === previous)) chatModel.value = previous;
+  updateChatControls();
+}
+
+function updateChatControls() {
+  chatSend.disabled = Boolean(activeChat) || !chatModel.value || !chatPrompt.value.trim();
+  chatStop.disabled = !activeChat;
+  chatClear.disabled = Boolean(activeChat);
+  chatModel.disabled = Boolean(activeChat);
+  chatPrompt.disabled = Boolean(activeChat);
+}
+
+function addChatMessage(role, text = "") {
+  const article = document.createElement("article");
+  article.className = "chat-message " + role;
+  const title = document.createElement("strong");
+  title.textContent = role === "user" ? "You" : "Assistant";
+  article.append(title);
+  const content = document.createElement("div");
+  content.className = "chat-content";
+  content.textContent = text;
+  article.append(content);
+  chatTranscript.append(article);
+  return {article, content};
+}
+
+function scrollChat() {
+  chatTranscript.scrollTop = chatTranscript.scrollHeight;
+}
+
+async function sendChat() {
+  const prompt = chatPrompt.value.trim();
+  if (!prompt || !chatModel.value || activeChat) return;
+  const controller = new AbortController();
+  activeChat = controller;
+  const userMessage = {role: "user", content: prompt};
+  const messages = [...chatHistory, userMessage];
+  const user = addChatMessage("user", prompt);
+  const answer = addChatMessage("assistant");
+  const details = document.createElement("details");
+  details.open = true;
+  details.hidden = true;
+  const summary = document.createElement("summary");
+  summary.textContent = "Model reasoning";
+  const reasoning = document.createElement("div");
+  reasoning.className = "chat-content";
+  details.append(summary, reasoning);
+  answer.article.insertBefore(details, answer.content);
+  chatPrompt.value = "";
+  chatStatus.textContent = "Generating…";
+  updateChatControls();
+  scrollChat();
+  let reader;
+  let completed = false;
+  let finishReason = null;
+  try {
+    const response = await fetch("/api/inference/chat", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({model: chatModel.value, messages}),
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.body) throw new Error("Streaming unavailable.");
+    reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (!completed) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+      let boundary;
+      while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        if (!frame.startsWith("data: ")) continue;
+        const event = JSON.parse(frame.slice(6));
+        if (event.type === "reasoning") {
+          details.hidden = false;
+          reasoning.textContent += event.text;
+        } else if (event.type === "content") {
+          answer.content.textContent += event.text;
+        } else if (event.type === "error") {
+          throw new Error(event.text);
+        } else if (event.type === "done") {
+          completed = true;
+          finishReason = event.finish_reason;
+          break;
+        }
+        scrollChat();
+      }
+    }
+    if (!completed) throw new Error("Stream ended before completion.");
+    if (answer.content.textContent) {
+      chatHistory.push(userMessage, {role: "assistant", content: answer.content.textContent});
+      chatStatus.textContent = finishReason === "length" ? "Output limit reached." : "Ready.";
+    } else {
+      chatStatus.textContent = "No answer returned; prompt not added to context.";
+      answer.article.classList.add("incomplete");
+      user.article.classList.add("incomplete");
+      chatPrompt.value = prompt;
+    }
+    details.open = false;
+  } catch (error) {
+    chatStatus.textContent = controller.signal.aborted ? "Stopped." : error.message;
+    chatStatus.textContent += " Incomplete turn not added to context.";
+    answer.article.classList.add("incomplete");
+    user.article.classList.add("incomplete");
+    chatPrompt.value = prompt;
+  } finally {
+    if (reader) await reader.cancel().catch(() => {});
+    activeChat = null;
+    setChatModels(availableModels);
+    updateChatControls();
+    chatPrompt.focus();
+    scrollChat();
+  }
+}
+
+chatForm.addEventListener("submit", event => {
+  event.preventDefault();
+  sendChat();
+});
+chatPrompt.addEventListener("input", updateChatControls);
+chatPrompt.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    sendChat();
+  }
+});
+chatStop.addEventListener("click", () => activeChat?.abort());
+chatClear.addEventListener("click", () => {
+  chatHistory = [];
+  chatTranscript.replaceChildren();
+  chatPrompt.value = "";
+  chatStatus.textContent = "New conversation.";
+  updateChatControls();
+});
+chatModel.addEventListener("change", updateChatControls);
+updateChatControls();
+checkInference();

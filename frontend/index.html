@@ -13,6 +13,23 @@
     <p class="eyebrow">LOCAL AI HARNESS</p>
     <h1>Reinsmith</h1>
     <p class="muted">Your local AI, under your control.</p>
+    <section aria-labelledby="chat-heading">
+      <h2 id="chat-heading">Chat</h2>
+      <form id="chat-form">
+        <div class="chat-toolbar">
+          <label>Model <select id="chat-model" required></select></label>
+          <button id="chat-clear" type="button">New chat</button>
+        </div>
+        <div id="chat-transcript" aria-label="Conversation"></div>
+        <label for="chat-prompt">Message</label>
+        <textarea id="chat-prompt" rows="3" placeholder="Ask something…" required></textarea>
+        <div class="chat-toolbar">
+          <button id="chat-send" type="submit" disabled>Send</button>
+          <button id="chat-stop" type="button" disabled>Stop</button>
+          <span id="chat-status" role="status"></span>
+        </div>
+      </form>
+    </section>
     <section aria-labelledby="health-heading">
       <h2 id="health-heading">Backend connection</h2>
       <p id="status" role="status">Checking connection…</p>

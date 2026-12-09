@@ -4,13 +4,14 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import StreamingResponse
 
 from .config import Settings
 from .launcher import Launcher, LauncherError, LaunchRequest
-from .providers.base import InferenceProvider, ModelInfo, ProviderError
+from .providers.base import ChatEvent, ChatRequest, InferenceProvider, ModelInfo, ProviderError
 from .providers.openai_compatible import OpenAICompatibleProvider
 
-VERSION = "0.0.3"
+VERSION = "0.0.4"
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 
 
@@ -50,16 +51,37 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         except ProviderError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    def check_launcher_request(request: Request):
+    def check_local_request(request: Request):
         # Reject browser cross-origin requests and DNS-rebinding hostnames.
         if request.url.hostname not in {"localhost", "127.0.0.1", "::1"}:
-            raise HTTPException(403, "Launcher requires local access.")
+            raise HTTPException(403, "Local access required.")
         origin = request.headers.get("origin")
         if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
-            raise HTTPException(403, "Cross-origin launcher requests are not allowed.")
+            raise HTTPException(403, "Cross-origin requests are not allowed.")
         if request.headers.get("sec-fetch-site") == "cross-site":
-            raise HTTPException(403, "Cross-site launcher requests are not allowed.")
+            raise HTTPException(403, "Cross-site requests are not allowed.")
+
+    def check_launcher_request(request: Request):
+        check_local_request(request)
         return request.app.state.launcher
+
+    @app.post("/api/inference/chat")
+    async def chat(request: Request, payload: ChatRequest):
+        check_local_request(request)
+        provider: InferenceProvider = request.app.state.provider
+
+        async def events():
+            stream = provider.stream_chat(payload)
+            try:
+                async for event in stream:
+                    yield "data: " + event.model_dump_json() + "\n\n"
+            except ProviderError as exc:
+                yield "data: " + ChatEvent(type="error", text=str(exc)).model_dump_json() + "\n\n"
+            finally:
+                await stream.aclose()
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/launcher/status")
     async def launcher_status(request: Request):
