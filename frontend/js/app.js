@@ -240,6 +240,7 @@ async function sendChat() {
   updateChatControls();
   scrollChat();
   let reader;
+  let traceId = null;
   let completed = false;
   let finishReason = null;
   try {
@@ -248,6 +249,7 @@ async function sendChat() {
       body: JSON.stringify({model: chatModel.value, messages}),
       signal: controller.signal
     });
+    traceId = response.headers.get("X-Reinsmith-Trace-ID");
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     if (!response.body) throw new Error("Streaming unavailable.");
     reader = response.body.getReader();
@@ -297,6 +299,7 @@ async function sendChat() {
     chatPrompt.value = prompt;
   } finally {
     if (reader) await reader.cancel().catch(() => {});
+    if (traceId) attachTelemetry(answer.article, traceId);
     activeChat = null;
     setChatModels(availableModels);
     updateChatControls();
@@ -372,6 +375,7 @@ let selectedTrace = null;
 let traceTab = "request";
 let traceData = null;
 let traceBusy = false;
+let requestedTrace = null;
 
 function renderTrace() {
   const t = traceData;
@@ -381,8 +385,11 @@ function renderTrace() {
   if (t) {
     const metrics = [
       ["Total time", ms(t.duration_ms)], ["First output", ms(t.first_output_ms)],
-      ["First answer text", ms(t.first_content_ms)], ["Prompt tokens", t.usage?.prompt_tokens ?? "—"],
-      ["Completion tokens", t.usage?.completion_tokens ?? "—"], ["HTTP status", t.http_status ?? "—"]
+      ["First answer text", ms(t.first_content_ms)], ["Prompt tokens", t.statistics?.prompt_tokens ?? "—"],
+      ["Completion tokens", t.statistics?.completion_tokens ?? "—"], ["HTTP status", t.http_status ?? "—"],
+      ["Evaluated prompt", t.statistics?.evaluated_prompt_tokens ?? "—"], ["Cached prompt", t.statistics?.cached_prompt_tokens ?? "—"],
+      ["Generation speed", t.statistics?.generation_tokens_per_second == null ? "—" : t.statistics.generation_tokens_per_second.toFixed(2) + " t/s"],
+      ["Prefill speed", t.statistics?.prompt_tokens_per_second == null ? "—" : t.statistics.prompt_tokens_per_second.toFixed(2) + " t/s"], ["Engine time", ms(t.statistics?.engine_ms)], ["Total tokens", t.statistics?.total_tokens ?? "—"]
     ];
     for (const [label, value] of metrics) {
       const item = document.createElement("div");
@@ -406,8 +413,8 @@ function renderTrace() {
     value = t.normalized;
     note = "Events emitted by the harness." + (t.normalized_truncated ? " Capture truncated." : "");
   } else if (t && traceTab === "stats") {
-    value = {usage: t.usage, timings: t.timings, finish_reason: t.finish_reason, error: t.error, first_event_ms: t.first_event_ms, raw_count: t.raw_count, normalized_count: t.normalized_count};
-    note = "Token counts and engine timings are provider-reported, not estimated.";
+    value = {normalized: t.statistics, usage: t.usage, timings: t.timings, finish_reason: t.finish_reason, error: t.error, first_event_ms: t.first_event_ms, raw_count: t.raw_count, normalized_count: t.normalized_count};
+    note = "Normalized counts use standard usage when available, otherwise native timing counters where sufficient. Raw provider values are preserved.";
   }
   document.querySelector("#trace-note").textContent = note;
   const text = value === null ? "" : JSON.stringify(value, null, 2);
@@ -425,6 +432,17 @@ async function refreshInspector() {
   traceBusy = true;
   try {
     const traces = await traceFetch();
+    if (requestedTrace) {
+      const id = requestedTrace;
+      requestedTrace = null;
+      if (!traces.some(t => t.id === id)) {
+        traceData = null;
+        traceStatus.textContent = "Requested trace is no longer retained.";
+        renderTrace();
+        return;
+      }
+      selectedTrace = id;
+    }
     if (!traces.some(t => t.id === selectedTrace)) selectedTrace = traces[0]?.id ?? null;
     const fragment = document.createDocumentFragment();
     for (const t of traces) {
@@ -449,6 +467,7 @@ async function refreshInspector() {
     traceStatus.textContent = error.message;
   } finally {
     traceBusy = false;
+    if (requestedTrace) refreshInspector();
   }
 }
 for (const button of document.querySelectorAll("[data-trace-tab]")) {
@@ -466,3 +485,41 @@ document.querySelector("#trace-clear").addEventListener("click", async () => {
 setInterval(() => {
   if (!document.querySelector("#view-inspector").hidden) refreshInspector();
 }, 2000);
+
+async function attachTelemetry(article, id) {
+  const footer = document.createElement("footer");
+  footer.className = "chat-telemetry";
+  const metrics = document.createElement("span");
+  metrics.textContent = "Loading statistics…";
+  const inspect = document.createElement("button");
+  inspect.type = "button";
+  inspect.textContent = "Inspect";
+  inspect.addEventListener("click", () => {
+    requestedTrace = id;
+    showView("inspector");
+  });
+  footer.append(metrics, inspect);
+  article.append(footer);
+  try {
+    let trace;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      trace = await traceFetch("/" + encodeURIComponent(id) + "/summary", {signal: AbortSignal.timeout(5000)});
+      if (trace.duration_ms !== null) break;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    const s = trace.statistics || {};
+    const parts = [];
+    if (s.generation_tokens_per_second != null) parts.push(s.generation_tokens_per_second.toFixed(2) + " t/s");
+    if (trace.duration_ms != null) parts.push((trace.duration_ms / 1000).toFixed(2) + " s total");
+    if (s.prompt_tokens != null) parts.push(s.prompt_tokens.toLocaleString() + " input");
+    else if (s.evaluated_prompt_tokens != null) parts.push(s.evaluated_prompt_tokens.toLocaleString() + " evaluated");
+    if (s.completion_tokens != null) parts.push(s.completion_tokens.toLocaleString() + " generated");
+    if (s.cached_prompt_tokens != null && s.cached_prompt_tokens > 0) parts.push(s.cached_prompt_tokens.toLocaleString() + " cached");
+    if (trace.state !== "completed") parts.push(trace.state);
+    metrics.textContent = parts.join(" · ") || "Statistics unavailable";
+    metrics.title = "Provider-reported metrics; generated tokens may include reasoning. Total time is backend-observed.";
+  } catch (error) {
+    metrics.textContent = "Statistics unavailable";
+    metrics.title = error.message;
+  }
+}

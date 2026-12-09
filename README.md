@@ -1,6 +1,6 @@
 # Reinsmith
 
-Local-first AI harness. Version 0.0.6 adds the harness inspector.
+Local-first AI harness. Version 0.0.7 adds normalized inference statistics and per-response chat telemetry.
 
 ## Run
 
@@ -13,6 +13,10 @@ uv run uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open http://localhost:8000. The page independently checks the backend and discovers available inference models. The backend can run even if the inference server is offline. Stop with Ctrl+C.
+
+## Inference telemetry
+
+Chat responses link to their exact inspector trace through the X-Reinsmith-Trace-ID response header. The footer shows available generation throughput, backend duration and input/output token counts. Raw usage and native timings are preserved. Standard usage token counts take precedence; when missing, llama.cpp prompt_n + cache_n supplies the prompt count if both are present, and predicted_n supplies generated tokens. Evaluated and cached tokens are separately exposed. Engine time is prompt_ms + predicted_ms when both exist. Missing metrics remain unavailable, and generated tokens can include reasoning. The footer retains its displayed metrics even if the trace is later evicted; the Inspect link requires a retained trace. No extra inference calls are made.
 
 ## Harness inspector
 

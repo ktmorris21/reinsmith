@@ -5,6 +5,8 @@ from time import perf_counter
 from uuid import uuid4
 import json
 
+from .telemetry import normalize_statistics
+
 
 @dataclass
 class Trace:
@@ -75,11 +77,11 @@ class Trace:
         self.duration_ms = self.elapsed()
 
     def summary(self):
-        return {key: getattr(self, key) for key in (
+        return {**{key: getattr(self, key) for key in (
             "id", "started_at", "model", "state", "http_status",
             "first_event_ms", "first_output_ms", "first_content_ms", "duration_ms",
             "usage", "timings", "finish_reason", "error", "raw_count", "normalized_count"
-        )}
+        )}, "statistics": normalize_statistics(self.usage, self.timings)}
 
     def detail(self):
         return {**self.summary(), "request": self.request,

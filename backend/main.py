@@ -12,7 +12,7 @@ from .launcher import Launcher, LauncherError, LaunchRequest
 from .providers.base import ChatEvent, ChatRequest, InferenceProvider, ModelInfo, ProviderError
 from .providers.openai_compatible import OpenAICompatibleProvider
 
-VERSION = "0.0.6"
+VERSION = "0.0.7"
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 
 
@@ -72,31 +72,45 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         check_local_request(request)
         provider: InferenceProvider = request.app.state.provider
 
+        trace = request.app.state.traces.begin(payload.model)
+
         async def events():
-            trace = request.app.state.traces.begin(payload.model)
             stream = provider.stream_chat(payload, trace)
             try:
                 async for event in stream:
                     if trace:
                         trace.record_event(event)
+                        if event.type == "done":
+                            trace.finish()
                     yield "data: " + event.model_dump_json() + "\n\n"
             except ProviderError as exc:
                 event = ChatEvent(type="error", text=str(exc))
                 if trace:
                     trace.record_event(event)
+                    trace.finish()
                 yield "data: " + event.model_dump_json() + "\n\n"
             finally:
-                if trace:
+                if trace and trace.duration_ms is None:
                     trace.finish()
                 await stream.aclose()
 
-        return StreamingResponse(events(), media_type="text/event-stream",
-                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+        headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        if trace:
+            headers["X-Reinsmith-Trace-ID"] = trace.id
+        return StreamingResponse(events(), media_type="text/event-stream", headers=headers)
 
     @app.get("/api/inspector/traces")
     async def traces(request: Request):
         check_local_request(request)
         return [trace.summary() for trace in reversed(list(request.app.state.traces.traces.values()))]
+
+    @app.get("/api/inspector/traces/{trace_id}/summary")
+    async def trace_summary(request: Request, trace_id: str):
+        check_local_request(request)
+        trace = request.app.state.traces.traces.get(trace_id)
+        if trace is None:
+            raise HTTPException(404, "Trace not found.")
+        return trace.summary()
 
     @app.get("/api/inspector/traces/{trace_id}")
     async def trace_detail(request: Request, trace_id: str):
