@@ -125,3 +125,12 @@ summary { cursor: pointer; }
 
 .chat-telemetry { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; margin-top:1rem; padding-top:.65rem; border-top:1px solid var(--line); color:var(--muted); font-size:.73rem; font-variant-numeric:tabular-nums; }
 .chat-telemetry button { padding:.25rem .55rem; background:transparent; font-size:.73rem; color:var(--accent); }
+
+.template-panel { margin-bottom:1rem; display:grid; gap:.75rem; }
+.template-panel pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:45vh; overflow:auto; background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:.85rem; font:.78rem/1.5 ui-monospace,monospace; }
+#template-kwargs { font-family:ui-monospace,monospace; }
+.template-comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
+.template-comparison h3 { font-size:.85rem; }
+#template-fingerprint { overflow-wrap:anywhere; }
+@media(max-width:800px) { .template-comparison { grid-template-columns:1fr; } }
+@media(max-width:580px) { .nav-item { min-width:0; font-size:.7rem; } .nav-item svg { display:none; } }

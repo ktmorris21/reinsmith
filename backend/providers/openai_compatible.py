@@ -35,6 +35,8 @@ class OpenAICompatibleProvider:
 
     async def stream_chat(self, request: ChatRequest, trace: Trace | None = None):
         payload = request.model_dump()
+        if not payload["chat_template_kwargs"]:
+            del payload["chat_template_kwargs"]
         payload["stream"] = True
         payload["n"] = 1
         if trace:

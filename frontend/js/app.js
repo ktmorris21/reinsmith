@@ -189,6 +189,7 @@ function setChatModels(data) {
   }
   if (data.some(model => model.id === previous)) chatModel.value = previous;
   updateChatControls();
+  syncTemplateModel();
 }
 
 function updateChatControls() {
@@ -223,7 +224,8 @@ async function sendChat() {
   const controller = new AbortController();
   activeChat = controller;
   const userMessage = {role: "user", content: prompt};
-  const messages = [...chatHistory, userMessage];
+  const config = modelConfigurations.get(chatModel.value);
+  const messages = [...(config?.instructions ? [{role: "system", content: config.instructions}] : []), ...chatHistory, userMessage];
   const user = addChatMessage("user", prompt);
   const answer = addChatMessage("assistant");
   const details = document.createElement("details");
@@ -246,7 +248,7 @@ async function sendChat() {
   try {
     const response = await fetch("/api/inference/chat", {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({model: chatModel.value, messages}),
+      body: JSON.stringify({model: chatModel.value, messages, ...(config && Object.keys(config.kwargs).length ? {chat_template_kwargs: config.kwargs} : {})}),
       signal: controller.signal
     });
     traceId = response.headers.get("X-Reinsmith-Trace-ID");
@@ -327,7 +329,7 @@ chatClear.addEventListener("click", () => {
   chatStatus.textContent = "New conversation.";
   updateChatControls();
 });
-chatModel.addEventListener("change", updateChatControls);
+chatModel.addEventListener("change", () => { updateChatControls(); syncTemplateModel(); });
 updateChatControls();
 checkInference();
 
@@ -336,6 +338,7 @@ const viewButtons = document.querySelectorAll("[data-view]");
 const viewConfig = {
   chat: {title: "Chat", eyebrow: "WORKSPACE", note: "Conversation · Session only"},
   inspector: {title: "Inspector", eyebrow: "HARNESS", note: "Inference requests & diagnostics"},
+  templates: {title: "Model configuration", eyebrow: "HARNESS", note: "Template workbench"},
   engine: {title: "Inference engine", eyebrow: "SYSTEM", note: "Connection & process management"}
 };
 function showView(name) {
@@ -351,6 +354,7 @@ function showView(name) {
   document.querySelector("#view-note").textContent = config.note;
   if (name === "chat") scrollChat();
   if (name === "inspector") refreshInspector();
+  if (name === "templates") syncTemplateModel();
 }
 for (const button of viewButtons) button.addEventListener("click", () => showView(button.dataset.view));
 
@@ -523,3 +527,107 @@ async function attachTelemetry(article, id) {
     metrics.title = error.message;
   }
 }
+
+const modelConfigurations = new Map();
+const templateInstructions = document.querySelector("#template-instructions");
+const templateKwargs = document.querySelector("#template-kwargs");
+const templateTest = document.querySelector("#template-test");
+const templateStatus = document.querySelector("#template-status");
+const templateApply = document.querySelector("#template-apply");
+let templateModel = null;
+let verifiedDraft = null;
+let templateBusy = false;
+let templateEpoch = 0;
+
+function invalidateDraft() {
+  verifiedDraft = null;
+  templateApply.disabled = true;
+  templateEpoch++;
+}
+function syncTemplateModel() {
+  const model = chatModel.value;
+  document.querySelector("#chat-config-label").textContent = modelConfigurations.has(model) ? "Custom configuration active" : "Native configuration";
+  if (templateModel === model) return;
+  templateModel = model;
+  invalidateDraft();
+  const config = modelConfigurations.get(model);
+  templateInstructions.value = config?.instructions || "";
+  templateKwargs.value = JSON.stringify(config?.kwargs || {}, null, 2);
+  document.querySelector("#template-model").textContent = model || "Select an available model in Chat.";
+  for (const id of ["template-source", "template-fingerprint", "template-native", "template-rendered"]) document.querySelector("#" + id).textContent = "";
+  templateStatus.textContent = "Retrieve the active template or render a comparison.";
+}
+async function templateApi(path, payload) {
+  const response = await fetch("/api/templates/" + path, {
+    cache: "no-store", signal: AbortSignal.timeout(30000),
+    ...(payload ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)} : {})
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Template request failed: HTTP " + response.status);
+  return data;
+}
+function readDraft() {
+  const kwargs = JSON.parse(templateKwargs.value);
+  if (!kwargs || typeof kwargs !== "object" || Array.isArray(kwargs)) throw new Error("Template arguments must be a JSON object.");
+  return {instructions: templateInstructions.value.trim(), kwargs};
+}
+for (const el of [templateInstructions, templateKwargs, templateTest]) el.addEventListener("input", () => {
+  invalidateDraft();
+  templateStatus.textContent = "Draft changed; render a new comparison before applying.";
+});
+document.querySelector("#template-load").addEventListener("click", async () => {
+  if (templateBusy || !templateModel) return;
+  templateBusy = true;
+  const epoch = templateEpoch;
+  try {
+    templateStatus.textContent = "Retrieving active template…";
+    const result = await templateApi("active");
+    if (epoch !== templateEpoch) return;
+    document.querySelector("#template-source").textContent = result.source;
+    document.querySelector("#template-fingerprint").textContent = "SHA-256: " + result.fingerprint;
+    templateStatus.textContent = "Active template retrieved.";
+  } catch (error) { if (epoch === templateEpoch) templateStatus.textContent = error.message; }
+  finally { templateBusy = false; }
+});
+document.querySelector("#template-preview").addEventListener("click", async () => {
+  if (templateBusy || !templateModel) return;
+  invalidateDraft();
+  const epoch = templateEpoch;
+  templateBusy = true;
+  try {
+    const draft = readDraft();
+    const text = templateTest.value.trim();
+    if (!text) throw new Error("Enter a test message.");
+    const messages = [{role:"user", content:text}];
+    const model = templateModel;
+    templateStatus.textContent = "Rendering native and configured prompts…";
+    const native = await templateApi("preview", {model, messages});
+    const configured = await templateApi("preview", {model, messages: [...(draft.instructions ? [{role:"system",content:draft.instructions}] : []), ...messages], chat_template_kwargs:draft.kwargs});
+    if (epoch !== templateEpoch) return;
+    document.querySelector("#template-native").textContent = native.prompt;
+    document.querySelector("#template-rendered").textContent = configured.prompt;
+    verifiedDraft = {model, ...draft};
+    templateApply.disabled = false;
+    templateStatus.textContent = native.prompt === configured.prompt ? "Rendered prompts are identical. Arguments may be ignored or match defaults." : "Rendered prompts differ. Review before applying.";
+  } catch (error) { if (epoch === templateEpoch) templateStatus.textContent = error.message; }
+  finally { templateBusy = false; }
+});
+templateApply.addEventListener("click", () => {
+  if (!verifiedDraft || verifiedDraft.model !== templateModel || activeChat) {
+    templateStatus.textContent = "Finish generation and render the current draft first.";
+    return;
+  }
+  const {model, instructions, kwargs} = verifiedDraft;
+  if (instructions || Object.keys(kwargs).length) modelConfigurations.set(model, {instructions, kwargs});
+  else modelConfigurations.delete(model);
+  syncTemplateModel();
+  templateStatus.textContent = "Applied to subsequent chat requests for this model (browser session only).";
+});
+document.querySelector("#template-reset").addEventListener("click", () => {
+  if (activeChat) { templateStatus.textContent = "Finish generation first."; return; }
+  modelConfigurations.delete(templateModel);
+  templateModel = null;
+  syncTemplateModel();
+  templateStatus.textContent = "Native configuration restored.";
+});
+syncTemplateModel();

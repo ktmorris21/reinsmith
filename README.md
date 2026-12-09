@@ -1,6 +1,6 @@
 # Reinsmith
 
-Local-first AI harness. Version 0.0.7 adds normalized inference statistics and per-response chat telemetry.
+Local-first AI harness. Version 0.0.8 adds the model template workbench.
 
 ## Run
 
@@ -21,6 +21,10 @@ Chat responses link to their exact inspector trace through the X-Reinsmith-Trace
 ## Harness inspector
 
 The Inspector workspace captures chat inference requests in backend memory (up to 20 traces, evicting the oldest finished trace first). It records the upstream JSON body, SSE data payloads, normalized events, elapsed timings, HTTP status, finish reason and provider-reported usage/timings when present. No authorization headers are captured. Request bodies over 512 KiB are omitted; raw and normalized captures are each limited to 512 KiB and 5000 events per trace, with truncation indicated. No token counts are inferred; providers may omit usage. First output includes reasoning, whereas first answer text excludes reasoning. These are backend-observed durations, not GPU-only timing. Active traces are retained when clearing completed traces. Traces contain prompts and generated text, are shared across tabs, and disappear on normal backend restart. Keep Reinsmith local.
+
+## Template workbench
+
+Select a model in Chat, then open Model configuration. Retrieve the active template and compare native/configured prompts using optional llama.cpp /props and /apply-template endpoints. The API base must end in /v1; proxy prefixes are preserved. The preview renders a test message separately, not the exact inference prompt. Arguments may be silently ignored. Applied settings are scoped to model ID in browser memory and included in future chat requests, including existing conversations; Inspector captures the upstream request. Restore native removes overrides; reload discards settings. The active template is server-wide, assuming a single loaded model. No GGUF modification, raw template replacement or persistent profiles. Standard remote chat works without these optional endpoints.
 
 ## Chat
 

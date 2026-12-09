@@ -18,6 +18,7 @@
       <nav aria-label="Views">
         <button class="nav-item" type="button" data-view="chat" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a8 8 0 0 1-8 8H5l1.5-4A8 8 0 1 1 20 11.5Z"/></svg> Chat</button>
         <button class="nav-item" type="button" data-view="inspector"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6m-3-3v6"/></svg> Inspector</button>
+        <button class="nav-item" type="button" data-view="templates"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H5v16h3m8-16h3v16h-3M10 8l-3 4 3 4m4-8 3 4-3 4"/></svg> Model configuration</button>
         <button class="nav-item" type="button" data-view="engine"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg> Inference engine</button>
       </nav>
       <div class="sidebar-bottom">
@@ -38,6 +39,7 @@
       <form id="chat-form">
         <div class="chat-toolbar chat-topbar">
           <label>Model <select id="chat-model" required></select></label>
+          <span id="chat-config-label" class="muted">Native configuration</span>
           <button id="chat-clear" type="button">New chat</button>
         </div>
         <div id="chat-transcript" aria-label="Conversation"></div>
@@ -75,6 +77,28 @@
             <pre id="trace-body"></pre>
           </section>
         </div>
+      </div>
+      <div id="view-templates" class="view engine-view" hidden>
+        <div class="engine-intro"><h2>Template workbench</h2><p>Inspect and configure the active model without modifying the GGUF.</p></div>
+        <section class="template-panel">
+          <h2>Active template</h2><p id="template-model" class="muted"></p>
+          <button id="template-load" type="button">Retrieve template</button>
+          <details open><summary>Jinja source (read only)</summary><pre id="template-source"></pre></details>
+          <p id="template-fingerprint" class="muted"></p>
+        </section>
+        <section class="template-panel">
+          <h2>Configuration draft</h2>
+          <label for="template-instructions">Harness instructions (optional system message)</label>
+          <textarea id="template-instructions" rows="4" placeholder="Empty uses native instructions only."></textarea>
+          <label for="template-kwargs">Template arguments (JSON object)</label>
+          <textarea id="template-kwargs" rows="6" spellcheck="false">{}</textarea>
+          <p class="muted">Arguments are model-specific and may be ignored. Compare rendered prompts before applying.</p>
+          <label for="template-test">Test user message</label>
+          <textarea id="template-test" rows="2">Hello.</textarea>
+          <div class="chat-toolbar"><button id="template-preview" type="button">Render comparison</button><button id="template-apply" class="primary" type="button" disabled>Apply to chat</button><button id="template-reset" type="button">Restore native</button></div>
+          <p id="template-status" role="status" class="muted"></p>
+          <div class="template-comparison"><div><h3>Native prompt</h3><pre id="template-native"></pre></div><div><h3>Configured prompt</h3><pre id="template-rendered"></pre></div></div>
+        </section>
       </div>
       <div id="view-engine" class="view engine-view" hidden>
         <div class="engine-intro"><h2>Inference configuration</h2><p>Manage your local server or connect to an external inference provider.</p></div>

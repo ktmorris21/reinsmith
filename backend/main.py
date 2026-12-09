@@ -8,11 +8,12 @@ from fastapi.responses import StreamingResponse
 
 from .config import Settings
 from .inspector import TraceStore
+from .templates import TemplateWorkbench
 from .launcher import Launcher, LauncherError, LaunchRequest
 from .providers.base import ChatEvent, ChatRequest, InferenceProvider, ModelInfo, ProviderError
 from .providers.openai_compatible import OpenAICompatibleProvider
 
-VERSION = "0.0.7"
+VERSION = "0.0.8"
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 
 
@@ -34,6 +35,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             app.state.provider = OpenAICompatibleProvider(client)
             app.state.launcher = Launcher(settings)
             app.state.traces = TraceStore()
+            app.state.templates = TemplateWorkbench(client)
             try:
                 yield
             finally:
@@ -66,6 +68,22 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     def check_launcher_request(request: Request):
         check_local_request(request)
         return request.app.state.launcher
+
+    @app.get("/api/templates/active")
+    async def active_template(request: Request):
+        check_local_request(request)
+        try:
+            return await request.app.state.templates.discover()
+        except ProviderError as exc:
+            raise HTTPException(502, str(exc)) from exc
+
+    @app.post("/api/templates/preview")
+    async def preview_template(request: Request, payload: ChatRequest):
+        check_local_request(request)
+        try:
+            return await request.app.state.templates.preview(payload)
+        except ProviderError as exc:
+            raise HTTPException(502, str(exc)) from exc
 
     @app.post("/api/inference/chat")
     async def chat(request: Request, payload: ChatRequest):
