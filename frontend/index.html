@@ -41,6 +41,7 @@
           <label>Model <select id="chat-model" required></select></label>
           <span id="chat-config-label" class="muted">Native configuration</span>
           <label title="Makes a separate template-rendering request to the configured inference server before generation."><input id="capture-rendered-prompt" type="checkbox" checked> Capture prompt</label>
+          <label title="Allow the model to request bounded local arithmetic."><input id="enable-calculator" type="checkbox"> Calculator</label>
           <button id="chat-clear" type="button">New chat</button>
         </div>
         <div id="chat-transcript" aria-label="Conversation"></div>
@@ -73,6 +74,7 @@
               <button type="button" data-trace-tab="prompt" aria-pressed="false">Rendered prompt</button>
               <button type="button" data-trace-tab="raw" aria-pressed="false">Raw SSE</button>
               <button type="button" data-trace-tab="normalized" aria-pressed="false">Harness events</button>
+              <button type="button" data-trace-tab="tools" aria-pressed="false">Tools</button>
               <button type="button" data-trace-tab="stats" aria-pressed="false">Statistics</button>
             </div>
             <p id="trace-note" class="muted"></p>

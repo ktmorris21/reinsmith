@@ -4,7 +4,7 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from ..inspector import Trace
-from .base import ChatEvent, ChatRequest, ModelInfo, ProviderError
+from .base import ChatEvent, ChatRequest, ModelInfo, ProviderError, ToolCall
 
 
 class ModelList(BaseModel):
@@ -38,6 +38,7 @@ class OpenAICompatibleProvider:
         if trace:
             trace.capture_request(payload)
         finish_reason = None
+        pending_calls = {}
         try:
             async with self.client.stream(
                 "POST", "chat/completions", json=payload,
@@ -58,6 +59,20 @@ class OpenAICompatibleProvider:
                     if trace:
                         trace.record_raw(data)
                     if data == "[DONE]":
+                        if pending_calls:
+                            if finish_reason != "tool_calls":
+                                raise ProviderError("Tool calls did not finish normally; nothing executed.")
+                            calls = []
+                            for index, call in sorted(pending_calls.items()):
+                                if not call["id"] or not call["name"]:
+                                    raise ProviderError("Incomplete tool call; nothing executed.")
+                                calls.append(ToolCall(**call))
+                            if len({call.id for call in calls}) != len(calls):
+                                raise ProviderError("Duplicate tool call ID; nothing executed.")
+                            for call in calls:
+                                yield ChatEvent(type="tool_call", tool_call=call)
+                        elif finish_reason == "tool_calls":
+                            raise ProviderError("Provider returned no tool calls.")
                         yield ChatEvent(type="done", finish_reason=finish_reason)
                         return
                     chunk = json.loads(data)
@@ -73,6 +88,26 @@ class OpenAICompatibleProvider:
                         continue
                     choice = choices[0]
                     delta = choice.get("delta") or {}
+                    for part in delta.get("tool_calls") or []:
+                        index = part.get("index")
+                        if type(index) is not int or not 0 <= index < 4:
+                            raise ProviderError("Invalid tool call index or too many calls.")
+                        call = pending_calls.setdefault(index, {"id": "", "name": "", "arguments": ""})
+                        if part.get("type") not in (None, "function"):
+                            raise ProviderError("Unsupported tool call type.")
+                        if part.get("id"):
+                            if call["id"] and call["id"] != part["id"]:
+                                raise ProviderError("Conflicting tool call IDs.")
+                            call["id"] = part["id"]
+                        function = part.get("function") or {}
+                        for key in ("name", "arguments"):
+                            fragment = function.get(key)
+                            if fragment is not None:
+                                if not isinstance(fragment, str):
+                                    raise ProviderError("Invalid tool call fragment.")
+                                call[key] += fragment
+                        if len(call["id"]) > 256 or len(call["name"]) > 128 or len(call["arguments"].encode()) > 8192:
+                            raise ProviderError("Tool call exceeds size limit.")
                     reasoning = delta.get("reasoning_content") or delta.get("reasoning")
                     if isinstance(reasoning, str) and reasoning:
                         yield ChatEvent(type="reasoning", text=reasoning)

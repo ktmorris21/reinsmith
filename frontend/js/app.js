@@ -197,6 +197,7 @@ function updateChatControls() {
   chatStop.disabled = !activeChat;
   chatClear.disabled = Boolean(activeChat);
   chatModel.disabled = Boolean(activeChat);
+  document.querySelector("#enable-calculator").disabled = Boolean(activeChat);
   document.querySelector("#capture-rendered-prompt").disabled = Boolean(activeChat);
   chatPrompt.disabled = Boolean(activeChat);
 }
@@ -246,10 +247,11 @@ async function sendChat() {
   let traceId = null;
   let completed = false;
   let finishReason = null;
+  let toolTurn = false;
   try {
     const response = await fetch("/api/inference/chat", {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({model: chatModel.value, messages, capture_rendered_prompt: document.querySelector("#capture-rendered-prompt").checked, ...(config && Object.keys(config.kwargs).length ? {chat_template_kwargs: config.kwargs} : {})}),
+      body: JSON.stringify({model: chatModel.value, messages, capture_rendered_prompt: document.querySelector("#capture-rendered-prompt").checked, enabled_tools: document.querySelector("#enable-calculator").checked ? ["calculator"] : [], ...(config && Object.keys(config.kwargs).length ? {chat_template_kwargs: config.kwargs} : {})}),
       signal: controller.signal
     });
     traceId = response.headers.get("X-Reinsmith-Trace-ID");
@@ -273,6 +275,12 @@ async function sendChat() {
           reasoning.textContent += event.text;
         } else if (event.type === "content") {
           answer.content.textContent += event.text;
+        } else if (event.type === "tool_call" || event.type === "tool_result") {
+          toolTurn = true;
+          const panel = document.createElement("pre");
+          panel.className = "tool-event";
+          panel.textContent = (event.type === "tool_call" ? "Tool request\n" : "Tool result\n") + JSON.stringify(event.tool_call || event.tool_result, null, 2);
+          answer.article.append(panel);
         } else if (event.type === "error") {
           throw new Error(event.text);
         } else if (event.type === "done") {
@@ -284,7 +292,10 @@ async function sendChat() {
       }
     }
     if (!completed) throw new Error("Stream ended before completion.");
-    if (answer.content.textContent) {
+    if (toolTurn || finishReason === "tool_calls") {
+      chatStatus.textContent = "Tool step finished. Result not sent back to model yet; turn not added to context.";
+      chatPrompt.value = prompt;
+    } else if (answer.content.textContent) {
       chatHistory.push(userMessage, {role: "assistant", content: answer.content.textContent});
       chatStatus.textContent = finishReason === "length" ? "Output limit reached." : "Ready.";
     } else {
@@ -421,6 +432,9 @@ function renderTrace() {
   } else if (t && traceTab === "normalized") {
     value = t.normalized;
     note = "Events emitted by the harness." + (t.normalized_truncated ? " Capture truncated." : "");
+  } else if (t && traceTab === "tools") {
+    value = t.tool_events || [];
+    note = "Validated native tool calls and local execution results. No automatic follow-up inference in this version.";
   } else if (t && traceTab === "stats") {
     value = {normalized: t.statistics, usage: t.usage, timings: t.timings, finish_reason: t.finish_reason, error: t.error, first_event_ms: t.first_event_ms, raw_count: t.raw_count, normalized_count: t.normalized_count};
     note = "Normalized counts use standard usage when available, otherwise native timing counters where sufficient. Raw provider values are preserved.";

@@ -32,6 +32,7 @@ class Trace:
     error: str | None = None
     raw: list = field(default_factory=list)
     normalized: list = field(default_factory=list)
+    tool_events: list = field(default_factory=list)
     raw_count: int = 0
     normalized_count: int = 0
     raw_bytes: int = 0
@@ -64,6 +65,8 @@ class Trace:
             self.first_content_ms = elapsed
         self.normalized_count += 1
         data = event.model_dump()
+        if event.type in {"tool_call", "tool_result"}:
+            self.tool_events.append({"ms": elapsed, **data})
         size = len(json.dumps(data).encode("utf-8"))
         if len(self.normalized) < 5000 and self.normalized_bytes + size <= 512 * 1024:
             self.normalized.append({"ms": elapsed, **data})
@@ -94,7 +97,7 @@ class Trace:
                 "prompt_capture_state": self.prompt_capture_state,
                 "prompt_capture_error": self.prompt_capture_error,
                 "prompt_capture_ms": self.prompt_capture_ms,
-                "raw": self.raw, "normalized": self.normalized,
+                "raw": self.raw, "normalized": self.normalized, "tool_events": self.tool_events,
                 "raw_truncated": self.raw_count > len(self.raw),
                 "normalized_truncated": self.normalized_count > len(self.normalized)}
 

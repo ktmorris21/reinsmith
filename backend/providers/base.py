@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field, JsonValue, field_validator
 import json
 
 from ..inspector import Trace
+from ..tools.registry import definitions
 
 
 class ModelInfo(BaseModel):
@@ -29,6 +30,7 @@ class ChatRequest(BaseModel):
     temperature: float = Field(default=0.7, ge=0, le=2)
     chat_template_kwargs: dict[str, JsonValue] = Field(default_factory=dict)
     capture_rendered_prompt: bool = False
+    enabled_tools: list[Literal["calculator"]] = Field(default_factory=list, max_length=1)
 
     @field_validator("chat_template_kwargs")
     @classmethod
@@ -38,14 +40,25 @@ class ChatRequest(BaseModel):
         return value
 
     def upstream_payload(self):
-        payload = self.model_dump(exclude={"capture_rendered_prompt"})
+        payload = self.model_dump(exclude={"capture_rendered_prompt", "enabled_tools"})
         if not payload["chat_template_kwargs"]:
             del payload["chat_template_kwargs"]
+        if self.enabled_tools:
+            payload["tools"] = definitions(self.enabled_tools)
+            payload["tool_choice"] = "auto"
         payload.update(stream=True, n=1)
         return payload
 
 
+class ToolCall(BaseModel):
+    id: str
+    name: str
+    arguments: str
+
+
 class ChatEvent(BaseModel):
-    type: Literal["content", "reasoning", "done", "error"]
+    type: Literal["content", "reasoning", "tool_call", "tool_result", "done", "error"]
     text: str = ""
     finish_reason: str | None = None
+    tool_call: ToolCall | None = None
+    tool_result: dict | None = None

@@ -11,11 +11,12 @@ from fastapi.responses import StreamingResponse
 from .config import Settings
 from .inspector import TraceStore
 from .templates import TemplateWorkbench
+from .tools.registry import REGISTRY, execute_call
 from .launcher import Launcher, LauncherError, LaunchRequest
 from .providers.base import ChatEvent, ChatRequest, InferenceProvider, ModelInfo, ProviderError
 from .providers.openai_compatible import OpenAICompatibleProvider
 
-VERSION = "0.0.9"
+VERSION = "0.0.10"
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 
 
@@ -87,6 +88,11 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         except ProviderError as exc:
             raise HTTPException(502, str(exc)) from exc
 
+    @app.get("/api/tools")
+    async def tools(request: Request):
+        check_local_request(request)
+        return [tool.definition() for tool in REGISTRY.values()]
+
     @app.post("/api/inference/chat")
     async def chat(request: Request, payload: ChatRequest):
         check_local_request(request)
@@ -116,6 +122,12 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
                         # Keep inference telemetry independent of the diagnostic call.
                         trace.clock = perf_counter()
                 async for event in stream:
+                    if event.type == "tool_call":
+                        if trace:
+                            trace.record_event(event)
+                        yield "data: " + event.model_dump_json() + "\n\n"
+                        result = execute_call(event.tool_call, payload.enabled_tools)
+                        event = ChatEvent(type="tool_result", tool_result=result)
                     if trace:
                         trace.record_event(event)
                         if event.type == "done":
