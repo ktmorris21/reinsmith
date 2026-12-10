@@ -139,7 +139,7 @@ async def execute_run(payload, provider, templates, traces, run, state_store=Non
             messages.append(assistant)
             for call in calls:
                 await asyncio.sleep(0)
-                result = execute_call(call, payload.enabled_tools, state_store, payload.conversation_id)
+                result = execute_call(call, payload.enabled_tools, state_store)
                 run.tool_calls += 1
                 result_event = ChatEvent(type="tool_result", tool_result=result)
                 trace.record_event(result_event)

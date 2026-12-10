@@ -48,12 +48,12 @@ REGISTRY = {"calculator": Tool(
 )}
 
 
-# State implementations receive a backend-selected conversation scope, not model input.
+# State implementations use a backend-owned global namespace.
 for name, description, arguments in [
-    ("state_set", "Store or replace a JSON value under a key in this conversation's persistent working state.", StateSetArguments),
+    ("state_set", "Store or replace a JSON value under a key in global persistent working state shared across chats and models.", StateSetArguments),
     ("state_get", "Retrieve a saved value by key. found=false means the key does not exist.", StateKeyArguments),
-    ("state_list", "List saved working-state keys in this conversation.", StateListArguments),
-    ("state_delete", "Delete a saved working-state key in this conversation.", StateKeyArguments),
+    ("state_list", "List saved working-state keys in global working state.", StateListArguments),
+    ("state_delete", "Delete a saved working-state key in global working state.", StateKeyArguments),
 ]:
     REGISTRY[name] = Tool(name, description, arguments, None)
 
@@ -62,7 +62,7 @@ def definitions(enabled):
     return [REGISTRY[name].definition() for name in sorted(set(enabled))]
 
 
-def execute_call(call, enabled, state_store=None, conversation_id=None):
+def execute_call(call, enabled, state_store=None):
     started = perf_counter()
     result = {"id": call.id, "name": call.name, "arguments": call.arguments}
     try:
@@ -76,7 +76,7 @@ def execute_call(call, enabled, state_store=None, conversation_id=None):
         if tool.name.startswith("state_"):
             if state_store is None:
                 raise StateError("Working state is unavailable.")
-            output = state_store.execute(conversation_id, tool.name[6:], args)
+            output = state_store.execute(tool.name[6:], args)
         else:
             output = tool.execute(args)
         result.update(status="ok", result=output)

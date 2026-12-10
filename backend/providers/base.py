@@ -31,6 +31,7 @@ class ChatRequest(BaseModel):
     chat_template_kwargs: dict[str, JsonValue] = Field(default_factory=dict)
     capture_rendered_prompt: bool = False
     enabled_tools: list[Literal["calculator", "state_set", "state_get", "state_list", "state_delete"]] = Field(default_factory=list, max_length=5)
+    # Deprecated: accepted for older clients, but never selects working state.
     conversation_id: str | None = Field(default=None, min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")
     agent_loop: bool = False
     # Internal only: populated by the backend, never accepted from the browser.

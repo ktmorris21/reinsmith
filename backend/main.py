@@ -18,7 +18,7 @@ from .launcher import Launcher, LauncherError, LaunchRequest
 from .providers.base import ChatEvent, ChatRequest, InferenceProvider, ModelInfo, ProviderError
 from .providers.openai_compatible import OpenAICompatibleProvider
 
-VERSION = "0.0.12"
+VERSION = "0.0.13"
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 
 
@@ -147,7 +147,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
                         if trace:
                             trace.record_event(event)
                         yield "data: " + event.model_dump_json() + "\n\n"
-                        result = execute_call(event.tool_call, payload.enabled_tools, request.app.state.working_state, payload.conversation_id)
+                        result = execute_call(event.tool_call, payload.enabled_tools, request.app.state.working_state)
                         event = ChatEvent(type="tool_result", tool_result=result)
                     if trace:
                         trace.record_event(event)

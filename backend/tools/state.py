@@ -1,4 +1,4 @@
-"""Conversation-scoped JSON working state. No model-supplied SQL."""
+"""Global JSON working state. No model-supplied SQL."""
 import json
 import sqlite3
 from contextlib import closing
@@ -10,6 +10,7 @@ class StateError(Exception):
 
 
 class StateStore:
+    GLOBAL = "global"
     MAX_KEYS = 128
     MAX_BYTES = 16384
 
@@ -28,14 +29,45 @@ class StateStore:
                 PRIMARY KEY (conversation_id, key)
             )""")
             db.commit()
+            self.migrate(db)
             return db
         except Exception:
             db.close()
             raise
 
-    def execute(self, conversation_id, operation, args):
-        if not conversation_id:
-            raise StateError("A conversation ID is required for working state.")
+    def migrate(self, db):
+        # Keep legacy rows intact as an archive, and copy them exactly once.
+        # Newest value wins the original name; older collisions get unique keys.
+        db.execute("BEGIN IMMEDIATE")
+        with db:
+            db.execute("CREATE TABLE IF NOT EXISTS state_migrations (name TEXT PRIMARY KEY)")
+            if db.execute("SELECT 1 FROM state_migrations WHERE name=?",
+                          ("global_v1",)).fetchone():
+                return
+            rows = db.execute("""SELECT conversation_id, key, value, updated_at
+                FROM working_state WHERE conversation_id<>?
+                ORDER BY updated_at DESC, conversation_id, key""", (self.GLOBAL,)).fetchall()
+            used = {row[0] for row in db.execute(
+                "SELECT key FROM working_state WHERE conversation_id=?", (self.GLOBAL,))}
+            reserved = used | {row[1] for row in rows}
+            for scope, key, value, updated_at in rows:
+                target = key
+                if target in used:
+                    import hashlib
+                    digest = hashlib.sha256((scope + ":" + key).encode()).hexdigest()[:16]
+                    base = key[:100] + ".legacy." + digest
+                    target = base
+                    index = 1
+                    while target in reserved or target in used:
+                        target = base[:116] + "." + str(index)
+                        index += 1
+                db.execute("""INSERT INTO working_state (conversation_id, key, value, updated_at)
+                    VALUES (?, ?, ?, ?)""", (self.GLOBAL, target, value, updated_at))
+                used.add(target)
+            db.execute("INSERT INTO state_migrations (name) VALUES (?)", ("global_v1",))
+
+    def execute(self, operation, args):
+        conversation_id = self.GLOBAL
         try:
             with closing(self.connect()) as db, db:
                 if operation == "list":
@@ -65,7 +97,7 @@ class StateStore:
                     "SELECT COUNT(*) FROM working_state WHERE conversation_id=? AND key<>?",
                     (conversation_id, key)).fetchone()[0]
                 if count >= self.MAX_KEYS:
-                    raise StateError("Conversation state key limit reached.")
+                    raise StateError("Global state key limit reached.")
                 db.execute("""INSERT INTO working_state (conversation_id, key, value)
                     VALUES (?, ?, ?) ON CONFLICT(conversation_id, key)
                     DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP""",

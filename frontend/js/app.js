@@ -173,15 +173,6 @@ const chatClear = document.querySelector("#chat-clear");
 const chatTranscript = document.querySelector("#chat-transcript");
 const chatStatus = document.querySelector("#chat-status");
 let chatHistory = [];
-function newConversationId() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
-}
-// Keep the scope across reloads in this tab; New chat rotates it.
-let conversationId = sessionStorage.getItem('reinsmith-conversation-id');
-if (!/^[0-9a-f]{32}$/.test(conversationId || '')) {
-  conversationId = newConversationId();
-  sessionStorage.setItem('reinsmith-conversation-id', conversationId);
-}
 let activeChat = null;
 let availableModels = [];
 
@@ -264,7 +255,7 @@ async function sendChat() {
   try {
     const response = await fetch("/api/inference/chat", {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({model: chatModel.value, messages, agent_loop: true, capture_rendered_prompt: document.querySelector("#capture-rendered-prompt").checked, conversation_id: conversationId, enabled_tools: [...(document.querySelector("#enable-calculator").checked ? ["calculator"] : []), ...(document.querySelector("#enable-state").checked ? ["state_set", "state_get", "state_list", "state_delete"] : [])], ...(config && Object.keys(config.kwargs).length ? {chat_template_kwargs: config.kwargs} : {})}),
+      body: JSON.stringify({model: chatModel.value, messages, agent_loop: true, capture_rendered_prompt: document.querySelector("#capture-rendered-prompt").checked, enabled_tools: [...(document.querySelector("#enable-calculator").checked ? ["calculator"] : []), ...(document.querySelector("#enable-state").checked ? ["state_set", "state_get", "state_list", "state_delete"] : [])], ...(config && Object.keys(config.kwargs).length ? {chat_template_kwargs: config.kwargs} : {})}),
       signal: controller.signal
     });
     traceId = response.headers.get("X-Reinsmith-Trace-ID");
@@ -355,8 +346,6 @@ chatPrompt.addEventListener("keydown", event => {
 chatStop.addEventListener("click", () => activeChat?.abort());
 chatClear.addEventListener("click", () => {
   chatHistory = [];
-  conversationId = newConversationId();
-  sessionStorage.setItem('reinsmith-conversation-id', conversationId);
   chatTranscript.replaceChildren();
   chatPrompt.value = "";
   chatStatus.textContent = "New conversation.";
@@ -691,7 +680,8 @@ function renderToolActivity(answer, event, cards) {
     card.body.textContent = call.arguments;
   } else {
     card.summary.textContent = (call.status === "ok" ? "Used " : "Tool error · ") + call.name + " · " + call.duration_ms + " ms";
-    card.body.textContent = "Arguments: " + call.arguments + "\n" + (call.status === "ok" ? "Result: " + call.result : "Error: " + call.error);
+    const resultText = typeof call.result === "string" ? call.result : JSON.stringify(call.result, null, 2);
+    card.body.textContent = "Arguments: " + call.arguments + "\n" + (call.status === "ok" ? "Result: " + resultText : "Error: " + call.error);
   }
 }
 async function getRun(id) {
