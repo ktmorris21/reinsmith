@@ -17,6 +17,10 @@ class Trace:
     state: str = "running"
     request: dict | None = None
     request_truncated: bool = False
+    rendered_prompt: str | None = None
+    prompt_capture_state: str = "disabled"
+    prompt_capture_error: str | None = None
+    prompt_capture_ms: float | None = None
     http_status: int | None = None
     first_event_ms: float | None = None
     first_output_ms: float | None = None
@@ -86,6 +90,10 @@ class Trace:
     def detail(self):
         return {**self.summary(), "request": self.request,
                 "request_truncated": self.request_truncated,
+                "rendered_prompt": self.rendered_prompt,
+                "prompt_capture_state": self.prompt_capture_state,
+                "prompt_capture_error": self.prompt_capture_error,
+                "prompt_capture_ms": self.prompt_capture_ms,
                 "raw": self.raw, "normalized": self.normalized,
                 "raw_truncated": self.raw_count > len(self.raw),
                 "normalized_truncated": self.normalized_count > len(self.normalized)}

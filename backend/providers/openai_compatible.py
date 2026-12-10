@@ -34,11 +34,7 @@ class OpenAICompatibleProvider:
             raise ProviderError("Invalid model list from inference server.") from exc
 
     async def stream_chat(self, request: ChatRequest, trace: Trace | None = None):
-        payload = request.model_dump()
-        if not payload["chat_template_kwargs"]:
-            del payload["chat_template_kwargs"]
-        payload["stream"] = True
-        payload["n"] = 1
+        payload = request.upstream_payload()
         if trace:
             trace.capture_request(payload)
         finish_reason = None

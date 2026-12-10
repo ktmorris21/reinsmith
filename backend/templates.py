@@ -36,12 +36,16 @@ class TemplateWorkbench:
             raise ProviderError("Template exceeds capture limit.")
         return {"source": source, "fingerprint": hashlib.sha256(source.encode()).hexdigest()}
 
+    async def render_payload(self, payload: dict, timeout=10.0):
+        data = await self.call("POST", "apply-template", json=payload, timeout=timeout)
+        prompt = data.get("prompt")
+        if not isinstance(prompt, str) or len(prompt.encode()) > 512 * 1024:
+            raise ProviderError("Rendered prompt missing or exceeds capture limit.")
+        return prompt
+
     async def preview(self, request: ChatRequest):
         payload = {"model": request.model, "messages": [m.model_dump() for m in request.messages]}
         if request.chat_template_kwargs:
             payload["chat_template_kwargs"] = request.chat_template_kwargs
-        data = await self.call("POST", "apply-template", json=payload)
-        prompt = data.get("prompt")
-        if not isinstance(prompt, str) or len(prompt.encode()) > 512 * 1024:
-            raise ProviderError("Rendered prompt missing or exceeds capture limit.")
+        prompt = await self.render_payload(payload)
         return {"prompt": prompt, "request": payload}

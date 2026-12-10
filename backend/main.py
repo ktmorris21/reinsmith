@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import perf_counter
+import asyncio
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -13,7 +15,7 @@ from .launcher import Launcher, LauncherError, LaunchRequest
 from .providers.base import ChatEvent, ChatRequest, InferenceProvider, ModelInfo, ProviderError
 from .providers.openai_compatible import OpenAICompatibleProvider
 
-VERSION = "0.0.8"
+VERSION = "0.0.9"
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 
 
@@ -95,6 +97,24 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         async def events():
             stream = provider.stream_chat(payload, trace)
             try:
+                if trace and payload.capture_rendered_prompt:
+                    trace.prompt_capture_state = "rendering"
+                    capture_start = perf_counter()
+                    try:
+                        trace.rendered_prompt = await asyncio.wait_for(
+                            request.app.state.templates.render_payload(payload.upstream_payload(), timeout=5.0),
+                            timeout=5.0,
+                        )
+                        trace.prompt_capture_state = "reconstructed"
+                    except (ProviderError, TimeoutError) as exc:
+                        trace.prompt_capture_state = "unavailable"
+                        trace.prompt_capture_error = str(exc) or "Prompt rendering timed out."
+                    finally:
+                        trace.prompt_capture_ms = round((perf_counter() - capture_start) * 1000, 2)
+                        if trace.prompt_capture_state == "rendering":
+                            trace.prompt_capture_state = "interrupted"
+                        # Keep inference telemetry independent of the diagnostic call.
+                        trace.clock = perf_counter()
                 async for event in stream:
                     if trace:
                         trace.record_event(event)

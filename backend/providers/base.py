@@ -28,6 +28,7 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1)
     temperature: float = Field(default=0.7, ge=0, le=2)
     chat_template_kwargs: dict[str, JsonValue] = Field(default_factory=dict)
+    capture_rendered_prompt: bool = False
 
     @field_validator("chat_template_kwargs")
     @classmethod
@@ -35,6 +36,13 @@ class ChatRequest(BaseModel):
         if len(json.dumps(value, allow_nan=False).encode()) > 32768:
             raise ValueError("Template arguments exceed 32 KiB.")
         return value
+
+    def upstream_payload(self):
+        payload = self.model_dump(exclude={"capture_rendered_prompt"})
+        if not payload["chat_template_kwargs"]:
+            del payload["chat_template_kwargs"]
+        payload.update(stream=True, n=1)
+        return payload
 
 
 class ChatEvent(BaseModel):

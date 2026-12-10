@@ -73,3 +73,7 @@ Tests use simulated inference responses and do not require a running model serve
 ```sh
 curl http://127.0.0.1:8000/api/inference/models
 ```
+
+## Per-request rendered prompt inspection (0.0.9)
+
+Chat's Capture prompt checkbox (enabled initially) requests a separate /apply-template rendering before generation, using the same complete upstream chat payload. The Inspector's Rendered prompt tab displays the unescaped returned text, including all messages and template arguments. This is a reconstruction, not a capture from the inference kernel: dynamic template values, server changes, tokenization and context processing can differ. The diagnostic is bounded to five seconds and 512 KiB of retained text; an unavailable endpoint does not prevent chat. The diagnostic duration is separate from inference timing. Disable the checkbox to avoid the extra provider request (especially for remote providers). Traces are session-only. No extra model generation is performed.

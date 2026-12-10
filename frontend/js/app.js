@@ -197,6 +197,7 @@ function updateChatControls() {
   chatStop.disabled = !activeChat;
   chatClear.disabled = Boolean(activeChat);
   chatModel.disabled = Boolean(activeChat);
+  document.querySelector("#capture-rendered-prompt").disabled = Boolean(activeChat);
   chatPrompt.disabled = Boolean(activeChat);
 }
 
@@ -248,7 +249,7 @@ async function sendChat() {
   try {
     const response = await fetch("/api/inference/chat", {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({model: chatModel.value, messages, ...(config && Object.keys(config.kwargs).length ? {chat_template_kwargs: config.kwargs} : {})}),
+      body: JSON.stringify({model: chatModel.value, messages, capture_rendered_prompt: document.querySelector("#capture-rendered-prompt").checked, ...(config && Object.keys(config.kwargs).length ? {chat_template_kwargs: config.kwargs} : {})}),
       signal: controller.signal
     });
     traceId = response.headers.get("X-Reinsmith-Trace-ID");
@@ -410,6 +411,10 @@ function renderTrace() {
   if (t && traceTab === "request") {
     value = t.request;
     note = t.request_truncated ? "Request exceeds capture limit." : "Upstream JSON body; credentials and HTTP headers are not recorded.";
+  } else if (t && traceTab === "prompt") {
+    value = t.rendered_prompt;
+    const capture = t.prompt_capture_state;
+    note = capture === "reconstructed" ? "Reconstructed by the provider before inference using the full upstream request. Not an engine-attested token sequence. Rendering: " + t.prompt_capture_ms + " ms (excluded from inference timing)." : capture === "disabled" ? "Prompt capture was disabled for this request." : capture === "rendering" ? "Rendering prompt…" : "Prompt capture " + capture + (t.prompt_capture_error ? ": " + t.prompt_capture_error : ".");
   } else if (t && traceTab === "raw") {
     value = t.raw;
     note = "Upstream SSE data payloads, with elapsed milliseconds." + (t.raw_truncated ? " Capture truncated." : "");
@@ -421,7 +426,7 @@ function renderTrace() {
     note = "Normalized counts use standard usage when available, otherwise native timing counters where sufficient. Raw provider values are preserved.";
   }
   document.querySelector("#trace-note").textContent = note;
-  const text = value === null ? "" : JSON.stringify(value, null, 2);
+  const text = value == null ? "" : traceTab === "prompt" ? value : JSON.stringify(value, null, 2);
   if (traceBody.textContent !== text) traceBody.textContent = text;
 }
 
