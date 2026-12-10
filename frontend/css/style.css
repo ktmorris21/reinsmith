@@ -134,3 +134,12 @@ summary { cursor: pointer; }
 #template-fingerprint { overflow-wrap:anywhere; }
 @media(max-width:800px) { .template-comparison { grid-template-columns:1fr; } }
 @media(max-width:580px) { .nav-item { min-width:0; font-size:.7rem; } .nav-item svg { display:none; } }
+
+.chat-toolbar label.toolbar-toggle { flex:0 0 auto; display:inline-flex; align-items:center; gap:.4rem; white-space:nowrap; }
+.toolbar-toggle input[type="checkbox"] { width:auto; margin:0; padding:0; accent-color:var(--accent); }
+.chat-message details.tool-activity { border:1px solid var(--line); border-radius:7px; background:var(--panel); padding:.55rem .75rem; margin:.65rem 0; }
+.tool-activity pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.78rem; }
+.run-group { margin-bottom:1rem; border-bottom:1px solid var(--line); padding-bottom:.7rem; }
+.run-group p { color:var(--muted); font-size:.8rem; }
+.run-group button { margin-right:.4rem; font-size:.8rem; }
+.run-group button[aria-pressed="true"] { border-color:var(--accent); }

@@ -14,6 +14,8 @@ class Trace:
     started_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     clock: float = field(default_factory=perf_counter)
     model: str = ""
+    run_id: str | None = None
+    step_index: int | None = None
     state: str = "running"
     request: dict | None = None
     request_truncated: bool = False
@@ -85,7 +87,7 @@ class Trace:
 
     def summary(self):
         return {**{key: getattr(self, key) for key in (
-            "id", "started_at", "model", "state", "http_status",
+            "id", "started_at", "model", "state", "http_status", "run_id", "step_index",
             "first_event_ms", "first_output_ms", "first_content_ms", "duration_ms",
             "usage", "timings", "finish_reason", "error", "raw_count", "normalized_count"
         )}, "statistics": normalize_statistics(self.usage, self.timings)}

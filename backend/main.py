@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import StreamingResponse
 
 from .config import Settings
+from .agent import RunStore, execute_run
 from .inspector import TraceStore
 from .templates import TemplateWorkbench
 from .tools.registry import REGISTRY, execute_call
@@ -16,7 +17,7 @@ from .launcher import Launcher, LauncherError, LaunchRequest
 from .providers.base import ChatEvent, ChatRequest, InferenceProvider, ModelInfo, ProviderError
 from .providers.openai_compatible import OpenAICompatibleProvider
 
-VERSION = "0.0.10"
+VERSION = "0.0.11"
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 
 
@@ -38,6 +39,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             app.state.provider = OpenAICompatibleProvider(client)
             app.state.launcher = Launcher(settings)
             app.state.traces = TraceStore()
+            app.state.runs = RunStore()
             app.state.templates = TemplateWorkbench(client)
             try:
                 yield
@@ -98,6 +100,23 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         check_local_request(request)
         provider: InferenceProvider = request.app.state.provider
 
+        if payload.agent_loop:
+            try:
+                run = request.app.state.runs.begin()
+            except ProviderError as exc:
+                raise HTTPException(503, str(exc)) from exc
+
+            async def agent_events():
+                stream = execute_run(payload, provider, request.app.state.templates, request.app.state.traces, run)
+                try:
+                    async for event in stream:
+                        yield "data: " + event.model_dump_json() + "\n\n"
+                finally:
+                    await stream.aclose()
+
+            return StreamingResponse(agent_events(), media_type="text/event-stream", headers={
+                "Cache-Control": "no-cache", "X-Accel-Buffering": "no", "X-Reinsmith-Run-ID": run.id})
+
         trace = request.app.state.traces.begin(payload.model)
 
         async def events():
@@ -149,6 +168,14 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             headers["X-Reinsmith-Trace-ID"] = trace.id
         return StreamingResponse(events(), media_type="text/event-stream", headers=headers)
 
+    @app.get("/api/inspector/runs/{run_id}")
+    async def run_detail(request: Request, run_id: str):
+        check_local_request(request)
+        run = request.app.state.runs.runs.get(run_id)
+        if run is None:
+            raise HTTPException(404, "Run not found.")
+        return run.summary()
+
     @app.get("/api/inspector/traces")
     async def traces(request: Request):
         check_local_request(request)
@@ -174,6 +201,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     async def clear_traces(request: Request):
         check_local_request(request)
         request.app.state.traces.clear()
+        request.app.state.runs.clear()
         return {"status": "ok"}
 
     @app.get("/api/launcher/status")

@@ -247,14 +247,18 @@ async function sendChat() {
   let traceId = null;
   let completed = false;
   let finishReason = null;
-  let toolTurn = false;
+  let runId = null;
+  let runSummary = null;
+  let stepCount = 0;
+  const toolCards = new Map();
   try {
     const response = await fetch("/api/inference/chat", {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({model: chatModel.value, messages, capture_rendered_prompt: document.querySelector("#capture-rendered-prompt").checked, enabled_tools: document.querySelector("#enable-calculator").checked ? ["calculator"] : [], ...(config && Object.keys(config.kwargs).length ? {chat_template_kwargs: config.kwargs} : {})}),
+      body: JSON.stringify({model: chatModel.value, messages, agent_loop: true, capture_rendered_prompt: document.querySelector("#capture-rendered-prompt").checked, enabled_tools: document.querySelector("#enable-calculator").checked ? ["calculator"] : [], ...(config && Object.keys(config.kwargs).length ? {chat_template_kwargs: config.kwargs} : {})}),
       signal: controller.signal
     });
     traceId = response.headers.get("X-Reinsmith-Trace-ID");
+    runId = response.headers.get("X-Reinsmith-Run-ID");
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     if (!response.body) throw new Error("Streaming unavailable.");
     reader = response.body.getReader();
@@ -270,32 +274,36 @@ async function sendChat() {
         buffer = buffer.slice(boundary + 2);
         if (!frame.startsWith("data: ")) continue;
         const event = JSON.parse(frame.slice(6));
-        if (event.type === "reasoning") {
+        if (event.type === "step") {
+          stepCount++;
+          traceId = event.step.trace_id;
+          if (stepCount > 1) {
+            answer.content.textContent = "";
+            if (reasoning.textContent) reasoning.textContent += "\n\n— Inference " + stepCount + " —\n";
+          }
+          chatStatus.textContent = "Generating · step " + stepCount;
+        } else if (event.type === "reasoning") {
           details.hidden = false;
           reasoning.textContent += event.text;
         } else if (event.type === "content") {
           answer.content.textContent += event.text;
         } else if (event.type === "tool_call" || event.type === "tool_result") {
-          toolTurn = true;
-          const panel = document.createElement("pre");
-          panel.className = "tool-event";
-          panel.textContent = (event.type === "tool_call" ? "Tool request\n" : "Tool result\n") + JSON.stringify(event.tool_call || event.tool_result, null, 2);
-          answer.article.append(panel);
+          renderToolActivity(answer, event, toolCards);
+          chatStatus.textContent = event.type === "tool_call" ? "Executing tool…" : "Tool returned; continuing…";
         } else if (event.type === "error") {
+          runSummary = event.run || runSummary;
           throw new Error(event.text);
         } else if (event.type === "done") {
           completed = true;
           finishReason = event.finish_reason;
+          runSummary = event.run || runSummary;
           break;
         }
         scrollChat();
       }
     }
     if (!completed) throw new Error("Stream ended before completion.");
-    if (toolTurn || finishReason === "tool_calls") {
-      chatStatus.textContent = "Tool step finished. Result not sent back to model yet; turn not added to context.";
-      chatPrompt.value = prompt;
-    } else if (answer.content.textContent) {
+    if (answer.content.textContent) {
       chatHistory.push(userMessage, {role: "assistant", content: answer.content.textContent});
       chatStatus.textContent = finishReason === "length" ? "Output limit reached." : "Ready.";
     } else {
@@ -313,7 +321,8 @@ async function sendChat() {
     chatPrompt.value = prompt;
   } finally {
     if (reader) await reader.cancel().catch(() => {});
-    if (traceId) attachTelemetry(answer.article, traceId);
+    if (runId && stepCount > 1) attachRunTelemetry(answer.article, runId, runSummary, traceId);
+    else if (traceId) attachTelemetry(answer.article, traceId);
     activeChat = null;
     setChatModels(availableModels);
     updateChatControls();
@@ -476,7 +485,7 @@ async function refreshInspector() {
       const title = document.createElement("strong");
       title.textContent = t.model;
       const detail = document.createElement("small");
-      detail.textContent = new Date(t.started_at).toLocaleTimeString() + " · " + t.state;
+      detail.textContent = new Date(t.started_at).toLocaleTimeString() + " · " + t.state + (t.step_index ? " · step " + t.step_index : "");
       button.append(title, detail);
       button.addEventListener("click", () => { selectedTrace = t.id; refreshInspector(); });
       fragment.append(button);
@@ -486,6 +495,7 @@ async function refreshInspector() {
     traceData = id ? await traceFetch("/" + encodeURIComponent(id)) : null;
     traceStatus.textContent = traces.length + " captured request(s)";
     renderTrace();
+    await renderRunGroup(traceData);
   } catch (error) {
     traceStatus.textContent = error.message;
   } finally {
@@ -650,3 +660,71 @@ document.querySelector("#template-reset").addEventListener("click", () => {
   templateStatus.textContent = "Native configuration restored.";
 });
 syncTemplateModel();
+
+function renderToolActivity(answer, event, cards) {
+  const call = event.tool_call || event.tool_result;
+  let card = cards.get(call.id);
+  if (!card) {
+    const panel = document.createElement("details");
+    panel.className = "tool-activity";
+    const summary = document.createElement("summary");
+    const body = document.createElement("pre");
+    panel.append(summary, body);
+    answer.article.insertBefore(panel, answer.content);
+    card = {summary, body};
+    cards.set(call.id, card);
+  }
+  if (event.type === "tool_call") {
+    card.summary.textContent = "Calling " + call.name + "…";
+    card.body.textContent = call.arguments;
+  } else {
+    card.summary.textContent = (call.status === "ok" ? "Used " : "Tool error · ") + call.name + " · " + call.duration_ms + " ms";
+    card.body.textContent = "Arguments: " + call.arguments + "\n" + (call.status === "ok" ? "Result: " + call.result : "Error: " + call.error);
+  }
+}
+async function getRun(id) {
+  const response = await fetch("/api/inspector/runs/" + encodeURIComponent(id), {cache:"no-store", signal:AbortSignal.timeout(5000)});
+  if (!response.ok) throw new Error("Run not retained.");
+  return response.json();
+}
+async function renderRunGroup(trace) {
+  const group = document.querySelector("#run-group");
+  group.hidden = true;
+  group.replaceChildren();
+  if (!trace?.run_id) return;
+  try {
+    const run = await getRun(trace.run_id);
+    if (traceData?.id !== trace.id) return;
+    const heading = document.createElement("p");
+    heading.textContent = "Run · " + run.state + " · " + run.inference_calls + " inference(s) · " + run.tool_calls + " tool call(s)";
+    group.append(heading);
+    for (const step of run.steps) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Step " + step.step;
+      button.setAttribute("aria-pressed", String(step.id === trace.id));
+      button.addEventListener("click", () => { requestedTrace = step.id; refreshInspector(); });
+      group.append(button);
+    }
+    group.hidden = false;
+  } catch {}
+}
+async function attachRunTelemetry(article, id, summary, traceId) {
+  const footer = document.createElement("footer");
+  footer.className = "chat-telemetry";
+  const metrics = document.createElement("span");
+  const inspect = document.createElement("button");
+  inspect.type = "button";
+  inspect.textContent = "Inspect run";
+  inspect.addEventListener("click", () => { requestedTrace = traceId; showView("inspector"); });
+  footer.append(metrics, inspect);
+  article.append(footer);
+  try {
+    const run = summary || await getRun(id);
+    const parts = [run.inference_calls + " inference calls", run.tool_calls + " tool calls"];
+    if (run.duration_ms != null) parts.push((run.duration_ms / 1000).toFixed(2) + " s run");
+    if (run.prompt_tokens != null) parts.push(run.prompt_tokens.toLocaleString() + " input (sum)");
+    if (run.completion_tokens != null) parts.push(run.completion_tokens.toLocaleString() + " generated");
+    metrics.textContent = parts.join(" · ");
+  } catch { metrics.textContent = "Run statistics unavailable"; }
+}

@@ -31,6 +31,9 @@ class ChatRequest(BaseModel):
     chat_template_kwargs: dict[str, JsonValue] = Field(default_factory=dict)
     capture_rendered_prompt: bool = False
     enabled_tools: list[Literal["calculator"]] = Field(default_factory=list, max_length=1)
+    agent_loop: bool = False
+    # Internal only: populated by the backend, never accepted from the browser.
+    _agent_messages: list[dict] | None = None
 
     @field_validator("chat_template_kwargs")
     @classmethod
@@ -40,7 +43,9 @@ class ChatRequest(BaseModel):
         return value
 
     def upstream_payload(self):
-        payload = self.model_dump(exclude={"capture_rendered_prompt", "enabled_tools"})
+        payload = self.model_dump(exclude={"capture_rendered_prompt", "enabled_tools", "agent_loop"})
+        if self._agent_messages is not None:
+            payload["messages"] = self._agent_messages
         if not payload["chat_template_kwargs"]:
             del payload["chat_template_kwargs"]
         if self.enabled_tools:
@@ -57,8 +62,10 @@ class ToolCall(BaseModel):
 
 
 class ChatEvent(BaseModel):
-    type: Literal["content", "reasoning", "tool_call", "tool_result", "done", "error"]
+    type: Literal["content", "reasoning", "tool_call", "tool_result", "step", "done", "error"]
     text: str = ""
     finish_reason: str | None = None
     tool_call: ToolCall | None = None
     tool_result: dict | None = None
+    step: dict | None = None
+    run: dict | None = None

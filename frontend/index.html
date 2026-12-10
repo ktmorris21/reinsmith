@@ -40,8 +40,8 @@
         <div class="chat-toolbar chat-topbar">
           <label>Model <select id="chat-model" required></select></label>
           <span id="chat-config-label" class="muted">Native configuration</span>
-          <label title="Makes a separate template-rendering request to the configured inference server before generation."><input id="capture-rendered-prompt" type="checkbox" checked> Capture prompt</label>
-          <label title="Allow the model to request bounded local arithmetic."><input id="enable-calculator" type="checkbox"> Calculator</label>
+          <label class="toolbar-toggle" title="Makes a separate template-rendering request to the configured inference server before generation."><input id="capture-rendered-prompt" type="checkbox" checked> Capture prompt</label>
+          <label class="toolbar-toggle" title="Allow the model to request bounded local arithmetic."><input id="enable-calculator" type="checkbox"> Calculator</label>
           <button id="chat-clear" type="button">New chat</button>
         </div>
         <div id="chat-transcript" aria-label="Conversation"></div>
@@ -68,6 +68,7 @@
           <div id="trace-list" aria-label="Inference requests"></div>
           <section class="trace-detail" aria-label="Selected trace">
             <p id="trace-heading" class="muted">Send a message in Chat to capture a trace.</p>
+            <div id="run-group" class="run-group" hidden></div>
             <div id="trace-metrics" class="trace-metrics"></div>
             <div class="trace-tabs" aria-label="Trace detail">
               <button type="button" data-trace-tab="request" aria-pressed="true">Request</button>
