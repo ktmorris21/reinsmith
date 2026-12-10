@@ -74,7 +74,7 @@ async def capture_prompt(templates, payload, trace):
         trace.clock = perf_counter()
 
 
-async def execute_run(payload, provider, templates, traces, run):
+async def execute_run(payload, provider, templates, traces, run, state_store=None):
     messages = [message.model_dump() for message in payload.messages]
     seen_ids = set()
     active_trace = None
@@ -139,7 +139,7 @@ async def execute_run(payload, provider, templates, traces, run):
             messages.append(assistant)
             for call in calls:
                 await asyncio.sleep(0)
-                result = execute_call(call, payload.enabled_tools)
+                result = execute_call(call, payload.enabled_tools, state_store, payload.conversation_id)
                 run.tool_calls += 1
                 result_event = ChatEvent(type="tool_result", tool_result=result)
                 trace.record_event(result_event)

@@ -30,7 +30,8 @@ class ChatRequest(BaseModel):
     temperature: float = Field(default=0.7, ge=0, le=2)
     chat_template_kwargs: dict[str, JsonValue] = Field(default_factory=dict)
     capture_rendered_prompt: bool = False
-    enabled_tools: list[Literal["calculator"]] = Field(default_factory=list, max_length=1)
+    enabled_tools: list[Literal["calculator", "state_set", "state_get", "state_list", "state_delete"]] = Field(default_factory=list, max_length=5)
+    conversation_id: str | None = Field(default=None, min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")
     agent_loop: bool = False
     # Internal only: populated by the backend, never accepted from the browser.
     _agent_messages: list[dict] | None = None
@@ -43,7 +44,7 @@ class ChatRequest(BaseModel):
         return value
 
     def upstream_payload(self):
-        payload = self.model_dump(exclude={"capture_rendered_prompt", "enabled_tools", "agent_loop"})
+        payload = self.model_dump(exclude={"capture_rendered_prompt", "enabled_tools", "agent_loop", "conversation_id"})
         if self._agent_messages is not None:
             payload["messages"] = self._agent_messages
         if not payload["chat_template_kwargs"]:

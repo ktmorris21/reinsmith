@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -7,6 +8,8 @@ from urllib.parse import urlsplit
 class Settings:
     inference_base_url: str = "http://127.0.0.1:8081/v1"
     inference_api_key: str = field(default="", repr=False)
+
+    state_db_path: Path = field(default_factory=lambda: Path.home() / ".local/share/reinsmith/state.sqlite3")
 
     def __post_init__(self):
         url = urlsplit(self.inference_base_url)
@@ -29,4 +32,5 @@ class Settings:
                 "REINSMITH_INFERENCE_BASE_URL", "http://127.0.0.1:8081/v1"
             ),
             inference_api_key=os.getenv("REINSMITH_INFERENCE_API_KEY", ""),
+            state_db_path=Path(os.getenv("REINSMITH_STATE_DB", str(Path.home() / ".local/share/reinsmith/state.sqlite3"))),
         )
