@@ -13,11 +13,12 @@ from .agent import RunStore, execute_run
 from .inspector import TraceStore
 from .templates import TemplateWorkbench
 from .tools.registry import REGISTRY, execute_call
+from .tools.state import StateStore
 from .launcher import Launcher, LauncherError, LaunchRequest
 from .providers.base import ChatEvent, ChatRequest, InferenceProvider, ModelInfo, ProviderError
 from .providers.openai_compatible import OpenAICompatibleProvider
 
-VERSION = "0.0.11"
+VERSION = "0.0.12"
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 
 
@@ -40,6 +41,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             app.state.launcher = Launcher(settings)
             app.state.traces = TraceStore()
             app.state.runs = RunStore()
+            app.state.working_state = StateStore(settings.state_db_path)
             app.state.templates = TemplateWorkbench(client)
             try:
                 yield
@@ -107,7 +109,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
                 raise HTTPException(503, str(exc)) from exc
 
             async def agent_events():
-                stream = execute_run(payload, provider, request.app.state.templates, request.app.state.traces, run)
+                stream = execute_run(payload, provider, request.app.state.templates, request.app.state.traces, run, request.app.state.working_state)
                 try:
                     async for event in stream:
                         yield "data: " + event.model_dump_json() + "\n\n"
@@ -145,7 +147,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
                         if trace:
                             trace.record_event(event)
                         yield "data: " + event.model_dump_json() + "\n\n"
-                        result = execute_call(event.tool_call, payload.enabled_tools)
+                        result = execute_call(event.tool_call, payload.enabled_tools, request.app.state.working_state, payload.conversation_id)
                         event = ChatEvent(type="tool_result", tool_result=result)
                     if trace:
                         trace.record_event(event)
